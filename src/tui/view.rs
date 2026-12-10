@@ -25,16 +25,25 @@ use crate::sample::TimeSource;
 
 /// Clock used on the chart x axes.
 const CLOCK: TimeSource = TimeSource::Monotonic;
+/// Text rows of the memory panel (two bars and four value lines).
+const MEM_TEXT_ROWS: u16 = 6;
+/// Fewest rows worth drawing the memory chart in.
+const MIN_CHART_ROWS: u16 = 3;
 /// Accent colour of panel titles.
 const ACCENT: Color = Color::Cyan;
 
 /// Draws the whole screen.
 pub fn draw(f: &mut Frame, app: &mut App, engine: &Engine, args: &Args) {
+    // The cpu/mem row never gets shorter than the memory text (MEM_TEXT_ROWS
+    // plus borders), so its labels are not cut on short terminals.
+    let h = f.area().height;
+    let top_h = (h * 32 / 100).max(MEM_TEXT_ROWS + 2);
+    let mid_h = (h * 26 / 100).max(6);
     let [header, top, mid, bottom, footer] = Layout::vertical([
         Constraint::Length(3),
-        Constraint::Percentage(32),
-        Constraint::Percentage(26),
-        Constraint::Min(6),
+        Constraint::Length(top_h),
+        Constraint::Length(mid_h),
+        Constraint::Min(0),
         Constraint::Length(1),
     ])
     .areas(f.area());
@@ -210,7 +219,11 @@ fn draw_mem(f: &mut Frame, area: Rect, app: &App) {
     let block = panel("mem").title_bottom(legend(&[("mem", Color::Magenta), ("swap", Color::LightRed)]));
     let inner = block.inner(area);
     f.render_widget(block, area);
-    let [text, plot] = Layout::vertical([Constraint::Length(6), Constraint::Min(3)]).areas(inner);
+    // The labels come first; the chart only takes the rows left over, and
+    // is left out when fewer than MIN_CHART_ROWS remain.
+    let chart_rows = inner.height.saturating_sub(MEM_TEXT_ROWS);
+    let chart_rows = if chart_rows >= MIN_CHART_ROWS { chart_rows } else { 0 };
+    let [text, plot] = Layout::vertical([Constraint::Min(0), Constraint::Length(chart_rows)]).areas(inner);
 
     let mut lines = Vec::new();
     if let Some(mi) = &m.mem {
@@ -236,6 +249,9 @@ fn draw_mem(f: &mut Frame, area: Rect, app: &App) {
     }
     f.render_widget(Paragraph::new(lines), text);
 
+    if plot.height == 0 {
+        return;
+    }
     let xr = x_range(app);
     let (mem, swap) = (pts(&m.mem_used_pct, xr.0), pts(&m.swap_used_pct, xr.0));
     f.render_widget(chart(vec![line("mem", &mem, Color::Magenta), line("swap", &swap, Color::LightRed)], xr, 100.0, "%"), plot);
