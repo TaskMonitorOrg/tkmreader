@@ -1,0 +1,45 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# CI for TkmReader: lint, test and build the docs on merge requests and
+# pushes to main, then build a release binary.
+
+workflow:
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH && $CI_OPEN_MERGE_REQUESTS
+      when: never
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+    - if: $CI_COMMIT_TAG
+
+stages:
+  - check
+  - build
+
+variables:
+  CARGO_TERM_COLOR: always
+  CARGO_HOME: ${CI_PROJECT_DIR}/.cargo
+
+default:
+  image: rust:1-bookworm
+  cache:
+    key:
+      files: [Cargo.lock]
+    paths: [.cargo/registry, target]
+
+lint-test:
+  stage: check
+  before_script:
+    - rustup component add clippy
+  script:
+    - cargo clippy --release --all-targets --locked -- -D warnings
+    - cargo test --release --locked
+    - RUSTDOCFLAGS="-D warnings" cargo doc --document-private-items --no-deps --locked
+
+build-linux:
+  stage: build
+  script:
+    - cargo build --release --locked
+    - mkdir -p dist && cp target/release/tkmreader COPYING README.md dist/
+  artifacts:
+    paths: [dist/]
+    expire_in: 1 week

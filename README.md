@@ -1,93 +1,142 @@
 # TkmReader
 
+Reads data from a [TaskMonitor](https://gitlab.com/taskmonitor/taskmonitor)
+device over TCP and stores it in **SQLite**, **PostgreSQL** and/or **JSON**,
+with an optional btop-style **terminal UI** (`--tui`).
 
+This is the Rust rewrite of the C++
+[tkm-reader](https://gitlab.com/taskmonitor/tkm-reader). It shares its
+protocol, schema and recorder code with
+[TkmViewer-RS](https://gitlab.com/taskmonitor/tkmviewer-rs), so sessions
+recorded by either tool can be opened by the other.
 
-## Getting started
+## Features
 
-To make it easy for you to get started with GitLab, here's a list of recommended next steps.
+- All TaskMonitor data sources: ProcAcct, ProcInfo, ProcEvent, ContextInfo,
+  SysProcStat, SysProcMemInfo, SysProcPressure, SysProcDiskStats,
+  SysProcBuddyInfo, SysProcWireless and SysProcVMStat.
+- SQLite output in the TkmReader schema, PostgreSQL output in the same tables
+  TkmCollector uses.
+- JSON output (one object per line, to a file or `stdout`) with the same
+  objects and field names as the C++ reader.
+- Terminal UI: CPU (total and per core), memory, pressure, disks, wireless,
+  process events, vmstat rates, and a sortable process / context table, while
+  recording continues in the background.
+- Reconnects automatically every 3 s, and drops a session that stays silent
+  longer than `--timeout`.
 
-Already a pro? Just edit this README.md and make it your own. Want to make it easy? [Use the template at the bottom](#editing-this-readme)!
+TCP is the only transport; the C++ reader's UDP/multicast mode (`--group`) is
+not supported.
 
-## Add your files
+## Build
 
-* [Create](https://docs.gitlab.com/user/project/repository/web_editor/#create-a-file) or [upload](https://docs.gitlab.com/user/project/repository/web_editor/#upload-a-file) files
-* [Add files using the command line](https://docs.gitlab.com/topics/git/add_files/#add-files-to-a-git-repository) or push an existing Git repository with the following command:
+Requires Rust 1.88 or newer. `protoc` is vendored, so nothing else is needed.
 
+```sh
+cargo build --release
+# binary: target/release/tkmreader
 ```
-cd existing_repo
-git remote add origin https://gitlab.com/taskmonitor/tkmreader.git
-git branch -M main
-git push -uf origin main
-```
-
-## Integrate with your tools
-
-* [Set up project integrations](https://gitlab.com/taskmonitor/tkmreader/-/settings/integrations)
-
-## Collaborate with your team
-
-* [Invite team members and collaborators](https://docs.gitlab.com/user/project/members/)
-* [Create a new merge request](https://docs.gitlab.com/user/project/merge_requests/creating_merge_requests/)
-* [Automatically close issues from merge requests](https://docs.gitlab.com/user/project/issues/managing_issues/#closing-issues-automatically)
-* [Enable merge request approvals](https://docs.gitlab.com/user/project/merge_requests/approvals/)
-* [Set auto-merge](https://docs.gitlab.com/user/project/merge_requests/auto_merge/)
-
-## Test and Deploy
-
-Use the built-in continuous integration in GitLab.
-
-* [Get started with GitLab CI/CD](https://docs.gitlab.com/ci/quick_start/)
-* [Analyze your code for known vulnerabilities with Static Application Security Testing (SAST)](https://docs.gitlab.com/user/application_security/sast/)
-* [Deploy to Kubernetes, Amazon EC2, or Amazon ECS using Auto Deploy](https://docs.gitlab.com/topics/autodevops/requirements/)
-* [Use pull-based deployments for improved Kubernetes management](https://docs.gitlab.com/user/clusters/agent/)
-* [Set up protected environments](https://docs.gitlab.com/ci/environments/protected_environments/)
-
-***
-
-# Editing this README
-
-When you're ready to make this README your own, just edit this file and use the handy template below (or feel free to structure it however you want - this is just a starting point!). Thanks to [makeareadme.com](https://www.makeareadme.com/) for this template.
-
-## Suggestions for a good README
-
-Every project is different, so consider which of these sections apply to yours. The sections used in the template are suggestions for most open source projects. Also keep in mind that while a README can be too long and detailed, too long is better than too short. If you think your README is too long, consider utilizing another form of documentation rather than cutting out information.
-
-## Name
-Choose a self-explaining name for your project.
-
-## Description
-Let people know what your project can do specifically. Provide context and add a link to any reference visitors might be unfamiliar with. A list of Features or a Background subsection can also be added here. If there are alternatives to your project, this is a good place to list differentiating factors.
-
-## Badges
-On some READMEs, you may see small images that convey metadata, such as whether or not all the tests are passing for the project. You can use Shields to add some to your README. Many services also have instructions for adding a badge.
-
-## Visuals
-Depending on what you are making, it can be a good idea to include screenshots or even a video (you'll frequently see GIFs rather than actual videos). Tools like ttygif can help, but check out Asciinema for a more sophisticated method.
-
-## Installation
-Within a particular ecosystem, there may be a common way of installing things, such as using Yarn, NuGet, or Homebrew. However, consider the possibility that whoever is reading your README is a novice and would like more guidance. Listing specific steps helps remove ambiguity and gets people to using your project as quickly as possible. If it only runs in a specific context like a particular programming language version or operating system or has dependencies that have to be installed manually, also add a Requirements subsection.
 
 ## Usage
-Use examples liberally, and show the expected output if you can. It's helpful to have inline the smallest example of usage that you can demonstrate, while providing links to more sophisticated examples if they are too long to reasonably include in the README.
 
-## Support
-Tell people where they can go to for help. It can be any combination of an issue tracker, a chat room, an email address, etc.
+```text
+tkmreader [OPTIONS]
 
-## Roadmap
-If you have ideas for releases in the future, it is a good idea to list them in the README.
+General:
+  -n, --name <NAME>          Device name [default: unknown]
+  -a, --address <ADDRESS>    Device IP address or host name [default: localhost]
+  -p, --port <PORT>          Device TCP port, N or N/tcp [default: 3357]
+  -t, --timeout <SECONDS>    Seconds (>= 3) without data before reconnecting [default: 3]
+  -s, --strict               Stop if the device's libtkm version differs from this reader's
+  -v, --version              Print version information
+  -x, --verbose              Print debug messages
+Output:
+  -i, --init                 Drop the existing database tables first
+  -d, --database <PATH|URL>  SQLite file or postgresql:// URL
+  -j, --json <PATH|stdout>   JSON lines output
+      --tui                  Show the live terminal UI while recording
+```
 
-## Contributing
-State if you are open to contributions and what your requirements are for accepting them.
+Examples:
 
-For people who want to make changes to your project, it's helpful to have some documentation on how to get started. Perhaps there is a script that they should run or some environment variables that they need to set. Make these steps explicit. These instructions could also be useful to your future self.
+```sh
+# Record to SQLite and print JSON to the terminal
+tkmreader -n board -a 192.168.0.2 -d board.db -j stdout
 
-You can also document commands to lint the code or run tests. These steps help to ensure high code quality and reduce the likelihood that the changes inadvertently break something. Having instructions for running tests is especially helpful if it requires external setup, such as starting a Selenium server for testing in a browser.
+# Record to PostgreSQL (password from PGPASSWORD) with the terminal UI
+PGPASSWORD=secret tkmreader -n board -a 192.168.0.2 \
+    -d postgresql://tkm@dbhost:5432/taskmonitor --tui
 
-## Authors and acknowledgment
-Show your appreciation to those who have contributed to the project.
+# Start over with empty tables
+tkmreader -a 192.168.0.2 -d board.db --init
+```
+
+Stop with `Ctrl-C`; the open session gets its end time and the database is
+flushed. Log messages go to stderr (`RUST_LOG` overrides the level).
+
+### Terminal UI keys
+
+| Key | Action |
+| --- | --- |
+| `q`, `Esc`, `Ctrl-C` | Quit |
+| `Tab` | Switch between processes and contexts |
+| `↑` `↓` `PgUp` `PgDn` `Home` `End` | Move the selection |
+| `c` `m` `p` `n` | Sort by CPU, memory, PID or name (again to reverse) |
+| `r` | Reverse the sort order |
+| `+` `-` | Widen or narrow the chart window (30 s to 30 min) |
+
+`--tui` cannot be combined with `--json stdout`; give a file path instead.
+
+## Output formats
+
+**Database.** `tkmDevices`, `tkmSessions` and one table per data source
+(`tkmSysProcStat`, `tkmProcInfo`, ...), each row stamped with `SystemTime`,
+`MonotonicTime`, `ReceiveTime` and its `SessionId`. Sessions are named
+`<device>.<YYYYmmdd-HHMMSS>`. The schema is defined in `src/store.rs`.
+
+**JSON.** Each session starts with
+`{"device":"board","session":"<hash>","type":"session"}`, followed by one
+object per sample with `type`, `system_time`, `monotonic_time`,
+`receive_time`, `session` and the sample's fields. Types: `acct`, `procinfo`,
+`ctxinfo`, `procstats`, `stat`, `buddyinfo`, `wireless`, `meminfo`,
+`diskstats`, `psi`, `vmstat`. One fix compared with the C++ reader: `acct.swap`
+holds the swap-in counters (the C++ reader repeated `acct.ctx` there).
+
+## Trying it without a device
+
+A mock TaskMonitor device is included:
+
+```sh
+cargo run --example mock_device -- --port 3357
+cargo run -- -a 127.0.0.1 -d mock.db --tui
+```
+
+## Development
+
+```sh
+cargo clippy --all-targets -- -D warnings
+cargo test
+cargo doc --document-private-items --no-deps --open
+```
+
+`TKMREADER_TEST_PG=postgresql://user@host/db cargo test` also runs the
+PostgreSQL round-trip test.
+
+### Code layout
+
+| Module | Origin | Purpose |
+| --- | --- | --- |
+| `proto`, `wire`, `client`, `hash`, `sample`, `store`, `model` | TkmViewer-RS | Protocol, TCP client, recorder, time series |
+| `cli` | TkmReader | Command-line options |
+| `json` | TkmReader | JSON output |
+| `outputs` | TkmReader | `--init` and fan-out to the outputs |
+| `reader` | TkmReader | Run loop (reconnect, timeout, strict mode) |
+| `tui` | TkmReader | Terminal UI (ratatui + crossterm) |
+
+The shared modules are copied from TkmViewer-RS with only names changed;
+keep them in sync when the protocol or schema changes there.
 
 ## License
-For open source projects, say how it is licensed.
 
-## Project status
-If you have run out of energy or time for your project, put a note at the top of the README saying that development has slowed down or stopped completely. Someone may choose to fork your project or volunteer to step in as a maintainer or owner, allowing your project to keep going. You can also make an explicit request for maintainers.
+GPL-3.0-or-later, see [COPYING](COPYING). The vendored `.proto` files are MIT
+(LibTaskMonitor).

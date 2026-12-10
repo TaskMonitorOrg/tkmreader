@@ -1,0 +1,20 @@
+// SPDX-License-Identifier: MIT
+// Vendored from LibTaskMonitor 1.1.3 (https://gitlab.com/taskmonitor/libtaskmonitor).
+
+syntax = "proto3";
+
+import "google/protobuf/any.proto";
+
+package tkm.msg;
+
+message Envelope {
+    enum Recipient {
+        Any = 0;
+        Monitor = 1;
+        Collector = 2;
+        Control = 3;
+    }
+    Recipient origin = 1;
+    Recipient target = 2;
+    google.protobuf.Any mesg = 3;
+}
