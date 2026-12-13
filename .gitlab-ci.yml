@@ -139,6 +139,20 @@ snap:
     # outside a container; it installs the toolchain itself.
     - curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain none
     - export PATH="$HOME/.cargo/bin:$PATH"
+    # Scriptlets call craftctl, which the snapcraft snap puts on PATH but
+    # the image does not.
+    - |
+      if ! command -v craftctl >/dev/null; then
+        ctl=$(find / -xdev -type f -name craftctl 2>/dev/null | head -n 1)
+        if [ -n "$ctl" ]; then
+          ln -s "$ctl" /usr/local/bin/craftctl
+        else
+          py=$(head -n 1 "$(command -v snapcraft)" | sed 's/^#! *//')
+          printf '#!/bin/sh\nexec %s -c "from craft_parts.ctl import main; main()" "$@"\n' "$py" > /usr/local/bin/craftctl
+          chmod +x /usr/local/bin/craftctl
+        fi
+      fi
+      cat "$(command -v craftctl)" | head -n 5 || true
     - snapcraft pack --destructive-mode --verbose
     - mkdir -p dist
     - cp tkmreader_*.snap "dist/tkmreader-${CI_COMMIT_TAG:-$CI_COMMIT_SHORT_SHA}-${ARCH}.snap"
