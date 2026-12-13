@@ -50,6 +50,58 @@ cargo build --release
 # binary: target/release/tkmreader
 ```
 
+## Packages
+
+Each release on the
+[Releases page](https://gitlab.com/taskmonitor/tkmreader/-/releases) has
+Debian packages for Ubuntu 24.04 LTS and 26.04 LTS and a snap (core24), for
+amd64 and arm64. The files are kept in the project's
+[package registry](https://gitlab.com/taskmonitor/tkmreader/-/packages)
+under `tkmreader/<tag>`.
+
+```sh
+# Ubuntu 24.04 LTS or 26.04 LTS
+sudo apt install ./tkmreader-v2.0.0beta1-ubuntu24.04-amd64.deb
+
+# Snap (not from the Snap Store, hence --dangerous)
+sudo snap install --dangerous ./tkmreader-v2.0.0beta1-amd64.snap
+sudo snap connect tkmreader:removable-media   # optional, for USB drives
+```
+
+The snap is strictly confined: it can reach the network (devices and
+PostgreSQL servers) and files in the home folder, plus removable media once
+connected as above.
+
+### Building the packages
+
+Debian package, with [cargo-deb](https://crates.io/crates/cargo-deb) (the
+metadata is in `Cargo.toml`, `[package.metadata.deb]`):
+
+```sh
+cargo install cargo-deb
+cargo deb --locked
+# target/debian/tkmreader_<version>_<arch>.deb
+```
+
+Snap, from the recipe in `snap/snapcraft.yaml` (Ubuntu with snapd, and LXD
+for the build container):
+
+```sh
+sudo snap install snapcraft --classic
+snapcraft pack                      # or --destructive-mode on Ubuntu 24.04
+```
+
+### Releasing
+
+1. Set `version` in `Cargo.toml` (and run `cargo check` to update
+   `Cargo.lock`), for example `2.0.0-beta1`, and merge it to `main`.
+2. Push the tag `v` + that version without the `-`, for example
+   `git tag -a v2.0.0beta1 -m "TkmReader v2.0.0beta1" && git push origin v2.0.0beta1`,
+   or create the release with that new tag under Deploy > Releases.
+3. The tag pipeline checks that the tag matches `Cargo.toml`, builds the six
+   packages, uploads them to the package registry and creates (or completes)
+   the GitLab release with links to them.
+
 ## Usage
 
 ```text
