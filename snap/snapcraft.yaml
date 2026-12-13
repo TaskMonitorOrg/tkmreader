@@ -1,0 +1,55 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# Snap package for TkmReader on Ubuntu 24.04 LTS (core24). Build it with
+# `snapcraft pack` from the repository root (see README.md, "Packages").
+name: tkmreader
+title: TkmReader
+summary: Record data from TaskMonitor devices to SQLite, PostgreSQL or JSON
+description: |
+  TkmReader reads data from a TaskMonitor device over TCP and stores it in
+  SQLite, PostgreSQL and/or JSON, with an optional terminal UI (--tui) that
+  shows CPU, memory, pressure, disks, wireless, process events and a sortable
+  process table while recording continues in the background.
+
+  Sessions use the same schema as TkmViewer, so recordings made by either tool
+  can be opened by the other.
+license: GPL-3.0-or-later
+website: https://gitlab.com/taskmonitor/tkmreader
+source-code: https://gitlab.com/taskmonitor/tkmreader
+issues: https://gitlab.com/taskmonitor/tkmreader/-/issues
+# The version comes from Cargo.toml (see the tkmreader part).
+adopt-info: tkmreader
+
+base: core24
+grade: devel
+confinement: strict
+
+platforms:
+  amd64:
+  arm64:
+
+apps:
+  tkmreader:
+    command: bin/tkmreader
+    plugs:
+      # TCP to TaskMonitor devices and PostgreSQL servers.
+      - network
+      # SQLite databases and JSON files in the home folder or on USB drives
+      # (removable-media must be connected by hand, see README).
+      - home
+      - removable-media
+
+parts:
+  tkmreader:
+    plugin: rust
+    source: .
+    # Toolchain from rustup: Cargo.toml uses edition 2024, newer than the
+    # Rust in the 24.04 archive. protoc comes from protoc-bin-vendored and
+    # SQLite is bundled by rusqlite, so only a C compiler is needed.
+    rust-channel: stable
+    build-packages:
+      - gcc
+      - libc6-dev
+    override-pull: |
+      craftctl default
+      craftctl set version="$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1)"

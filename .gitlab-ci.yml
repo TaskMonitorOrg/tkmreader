@@ -1,7 +1,20 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
-# CI for TkmReader: lint, test and build the docs on merge requests and
-# pushes to main, then build a release binary.
+# CI for TkmReader (see README.md, "Packages").
+#
+# - Merge requests and pushes to main: lint, test and build the docs. When the
+#   packaging (this file, snap/, Cargo.toml or Cargo.lock) changes, the
+#   packages are built too, to check them, but not uploaded.
+# - A tag vX.Y.Z[pre] whose version matches Cargo.toml (Cargo.toml 2.0.0-beta1
+#   is tag v2.0.0beta1): the same checks, then Debian packages for Ubuntu
+#   24.04 LTS and 26.04 LTS and the snap (core24), each for amd64 and arm64,
+#   are built, uploaded to the project's generic package registry and attached
+#   to a GitLab release named after the tag. The release job creates the
+#   release, or adds the packages to it when it was made first in the GitLab
+#   UI (Deploy > Releases > New release, with a new tag).
+#
+# Runners: GitLab.com hosted Linux runners, saas-linux-small-amd64 and
+# saas-linux-small-arm64 (all tiers).
 
 workflow:
   rules:
@@ -9,25 +22,50 @@ workflow:
     - if: $CI_COMMIT_BRANCH && $CI_OPEN_MERGE_REQUESTS
       when: never
     - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
-    - if: $CI_COMMIT_TAG
+    - if: $CI_COMMIT_TAG =~ /^v\d+\.\d+\.\d+[0-9A-Za-z.-]*$/
 
 stages:
   - check
   - build
+  - release
 
 variables:
   CARGO_TERM_COLOR: always
-  CARGO_HOME: ${CI_PROJECT_DIR}/.cargo
+  # Generic package registry folder for this release, named after the tag.
+  PACKAGE_URL: ${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/packages/generic/tkmreader/${CI_COMMIT_TAG}
 
-default:
+# Release tags, and merge requests or main pushes that change the packaging.
+.packaging:
+  rules:
+    - if: $CI_COMMIT_TAG
+    - changes:
+        - .gitlab-ci.yml
+        - snap/**/*
+        - Cargo.toml
+        - Cargo.lock
+
+# Uploads every file in dist/ to $PACKAGE_URL, on tags only.
+.upload: &upload
+  - |
+    if [ -n "$CI_COMMIT_TAG" ]; then
+      for f in dist/*; do
+        curl --fail-with-body --header "JOB-TOKEN: $CI_JOB_TOKEN" \
+          --upload-file "$f" "$PACKAGE_URL/$(basename "$f")"
+      done
+    fi
+
+# ----------------------------------------------------------------------------
+# check
+
+lint-test:
+  stage: check
   image: rust:1-bookworm
+  variables:
+    CARGO_HOME: ${CI_PROJECT_DIR}/.cargo
   cache:
     key:
       files: [Cargo.lock]
     paths: [.cargo/registry, target]
-
-lint-test:
-  stage: check
   before_script:
     - rustup component add clippy
   script:
@@ -35,11 +73,114 @@ lint-test:
     - cargo test --release --locked
     - RUSTDOCFLAGS="-D warnings" cargo doc --document-private-items --no-deps --locked
 
-build-linux:
-  stage: build
+# The tag must name the version in Cargo.toml without its "-", so the
+# binary's --version, the packages and the release agree.
+tag-version:
+  stage: check
+  image: alpine:3
+  rules:
+    - if: $CI_COMMIT_TAG
   script:
-    - cargo build --release --locked
-    - mkdir -p dist && cp target/release/tkmreader COPYING README.md dist/
+    - version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1)
+    - |
+      if [ "v$(echo "$version" | tr -d -)" != "$CI_COMMIT_TAG" ]; then
+        echo "tag $CI_COMMIT_TAG does not match Cargo.toml version $version"
+        exit 1
+      fi
+
+# ----------------------------------------------------------------------------
+# build
+
+# Debian packages, built natively on each Ubuntu release so $auto picks up
+# that release's libc. Package version: 2.0.0~beta1-1~ubuntu24.04.
+deb:
+  stage: build
+  extends: .packaging
+  image: ubuntu:${UBUNTU}
+  tags: ["saas-linux-small-${ARCH}"]
+  parallel:
+    matrix:
+      - UBUNTU: ["24.04", "26.04"]
+        ARCH: [amd64, arm64]
+  variables:
+    DEBIAN_FRONTEND: noninteractive
+  script:
+    - apt-get update
+    - apt-get install -y --no-install-recommends ca-certificates curl gcc libc6-dev dpkg-dev
+    # The archive's Rust is older than edition 2024 needs on 24.04.
+    - curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
+    - . "$HOME/.cargo/env"
+    - cargo install cargo-deb --locked
+    - cargo deb --locked --deb-revision "1~ubuntu${UBUNTU}"
+    - mkdir -p dist
+    - cp target/debian/tkmreader_*.deb "dist/tkmreader-${CI_COMMIT_TAG:-$CI_COMMIT_SHORT_SHA}-ubuntu${UBUNTU}-${ARCH}.deb"
+    - dpkg-deb --info dist/*.deb
+    - *upload
   artifacts:
     paths: [dist/]
     expire_in: 1 week
+
+# Snap for Ubuntu 24.04 LTS (core24), built in Canonical's snapcraft image
+# with --destructive-mode, since containers cannot run LXD.
+snap:
+  stage: build
+  extends: .packaging
+  image:
+    name: ghcr.io/canonical/snapcraft:8_core24
+    entrypoint: [""]
+  tags: ["saas-linux-small-${ARCH}"]
+  parallel:
+    matrix:
+      - ARCH: [amd64, arm64]
+  script:
+    - apt-get update
+    - snapcraft pack --destructive-mode --verbose
+    - mkdir -p dist
+    - cp tkmreader_*.snap "dist/tkmreader-${CI_COMMIT_TAG:-$CI_COMMIT_SHORT_SHA}-${ARCH}.snap"
+    - *upload
+  artifacts:
+    paths: [dist/]
+    expire_in: 1 week
+
+# ----------------------------------------------------------------------------
+# release
+
+release:
+  stage: release
+  image: registry.gitlab.com/gitlab-org/cli:latest
+  rules:
+    - if: $CI_COMMIT_TAG
+  needs: [tag-version, deb, snap]
+  variables:
+    # glab uses the job token for the Releases API.
+    GLAB_ENABLE_CI_AUTOLOGIN: "true"
+  script:
+    - echo "Releasing $CI_COMMIT_TAG"
+  release:
+    tag_name: $CI_COMMIT_TAG
+    name: TkmReader $CI_COMMIT_TAG
+    description: |
+      TkmReader $CI_COMMIT_TAG
+
+      - Ubuntu 24.04 LTS and 26.04 LTS: `sudo apt install ./tkmreader-$CI_COMMIT_TAG-ubuntu<release>-<arch>.deb`
+      - Snap (core24): `sudo snap install --dangerous ./tkmreader-$CI_COMMIT_TAG-<arch>.snap`
+    assets:
+      links:
+        - name: tkmreader-$CI_COMMIT_TAG-ubuntu24.04-amd64.deb
+          url: $PACKAGE_URL/tkmreader-$CI_COMMIT_TAG-ubuntu24.04-amd64.deb
+          link_type: package
+        - name: tkmreader-$CI_COMMIT_TAG-ubuntu24.04-arm64.deb
+          url: $PACKAGE_URL/tkmreader-$CI_COMMIT_TAG-ubuntu24.04-arm64.deb
+          link_type: package
+        - name: tkmreader-$CI_COMMIT_TAG-ubuntu26.04-amd64.deb
+          url: $PACKAGE_URL/tkmreader-$CI_COMMIT_TAG-ubuntu26.04-amd64.deb
+          link_type: package
+        - name: tkmreader-$CI_COMMIT_TAG-ubuntu26.04-arm64.deb
+          url: $PACKAGE_URL/tkmreader-$CI_COMMIT_TAG-ubuntu26.04-arm64.deb
+          link_type: package
+        - name: tkmreader-$CI_COMMIT_TAG-amd64.snap
+          url: $PACKAGE_URL/tkmreader-$CI_COMMIT_TAG-amd64.snap
+          link_type: package
+        - name: tkmreader-$CI_COMMIT_TAG-arm64.snap
+          url: $PACKAGE_URL/tkmreader-$CI_COMMIT_TAG-arm64.snap
+          link_type: package
