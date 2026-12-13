@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 [package]
 name = "tkmreader"
-version = "2.0.0-alpha.1"
+version = "2.0.0-beta1"
 edition = "2024"
 rust-version = "1.88"
 description = "Read and store data from TaskMonitor devices (SQLite, PostgreSQL, JSON) with an optional terminal UI"
@@ -38,6 +38,21 @@ crossterm = "0.29"
 prost-build = "0.14"
 # protoc binaries for Linux, macOS and Windows hosts; $PROTOC overrides it.
 protoc-bin-vendored = "3"
+
+# Debian package, built with cargo-deb (see README.md, "Packages").
+[package.metadata.deb]
+maintainer = "Alin Popa"
+copyright = "TaskMonitor contributors"
+section = "utils"
+priority = "optional"
+depends = "$auto"
+extended-description = """\
+TkmReader reads data from a TaskMonitor device over TCP and stores it in \
+SQLite, PostgreSQL and/or JSON, with an optional terminal UI (--tui)."""
+assets = [
+    ["target/release/tkmreader", "usr/bin/", "755"],
+    ["README.md", "usr/share/doc/tkmreader/", "644"],
+]
 
 [profile.release]
 opt-level = 3
