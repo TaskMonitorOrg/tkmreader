@@ -28,6 +28,19 @@ recorded by either tool can be opened by the other.
 TCP is the only transport; the C++ reader's UDP/multicast mode (`--group`) is
 not supported.
 
+## Interface version
+
+TkmReader uses the
+[LibTaskMonitor v1.1.4](https://gitlab.com/taskmonitor/libtaskmonitor/-/tags/v1.1.4)
+interface. The `.proto` schemas in `proto/` (Envelope, Collector, Monitor) are
+vendored unchanged from that release, and `tkmreader --version` reports it as
+`libtkm: 1.1.4`. With `--strict`, the reader stops when a device announces a
+different libtkm version.
+
+LibTaskMonitor v1.1.4 removed the deprecated protobuf control module
+(`Control.proto`, package `tkm.msg.control`). TkmReader never used it, and it is
+no longer vendored or generated here.
+
 ## Build
 
 Requires Rust 1.88 or newer. `protoc` is vendored, so nothing else is needed.
