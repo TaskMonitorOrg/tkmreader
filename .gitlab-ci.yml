@@ -134,6 +134,11 @@ snap:
       - ARCH: [amd64, arm64]
   script:
     - apt-get update
+    - apt-get install -y --no-install-recommends ca-certificates curl
+    # The Rust plugin needs rustup, which it would take from the rustup snap
+    # outside a container; it installs the toolchain itself.
+    - curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain none
+    - export PATH="$HOME/.cargo/bin:$PATH"
     - snapcraft pack --destructive-mode --verbose
     - mkdir -p dist
     - cp tkmreader_*.snap "dist/tkmreader-${CI_COMMIT_TAG:-$CI_COMMIT_SHORT_SHA}-${ARCH}.snap"
