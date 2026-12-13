@@ -521,7 +521,7 @@ fn serve(mut s: TcpStream, lanes: [u64; 3], keep_alive_us: u64) -> std::io::Resu
                         ],
                         core_count: sim.cores as u32,
                         keep_alive_interval: keep_alive_us,
-                        libtkm_version: "1.1.3".into(),
+                        libtkm_version: "1.1.4".into(),
                     };
                     send(&mut s, &monitor_msg(monitor::message::Type::SetSession, pack(&info)))?;
                 }
