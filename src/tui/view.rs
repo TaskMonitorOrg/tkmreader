@@ -536,6 +536,7 @@ fn draw_logs(f: &mut Frame, area: Rect, app: &mut App) {
                 Cell::from(Span::styled(crate::json::prio_name(e.prio), Style::new().fg(color).bold())),
                 Cell::from(e.app_name.clone()),
                 Cell::from(e.pid.to_string()),
+                Cell::from(e.cpid.to_string()),
                 Cell::from(app.model.context_name(e.cid, e.pid).map(str::to_string).unwrap_or_else(|| format!("{:x}", e.cid))),
                 Cell::from(Span::styled(e.message.clone(), Style::new().fg(if e.prio <= Priority::Warn as i32 { color } else { Color::Reset }))),
             ])
@@ -578,11 +579,12 @@ fn draw_logs(f: &mut Frame, area: Rect, app: &mut App) {
             Constraint::Length(7),
             Constraint::Length(16),
             Constraint::Length(7),
+            Constraint::Length(7),
             Constraint::Length(16),
             Constraint::Min(20),
         ],
     )
-    .header(Row::new(["time", "mono", "level", "app", "pid", "context", "message"]).style(Style::new().fg(Color::Gray).bold()))
+    .header(Row::new(["time", "mono", "level", "app", "pid", "cpid", "context", "message"]).style(Style::new().fg(Color::Gray).bold()))
     .row_highlight_style(selected())
     .block(panel(&title));
     if shown == 0 {

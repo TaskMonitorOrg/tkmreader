@@ -11,10 +11,10 @@
 //! `procstats`, `stat`, `buddyinfo`, `wireless`, `meminfo`, `diskstats`,
 //! `psi`, `vmstat` and `logpackage`.
 //!
-//! A `logpackage` object (LibTaskMonitor v1.2.0) holds the package's entries
+//! A `logpackage` object (LibTaskMonitor v1.2.0, `cpid` since v1.3.0) holds the package's entries
 //! under `entry`, an array in arrival order; each entry has the
 //! `logger::LogEntry` fields under their protobuf names (`app_name`, `pid`,
-//! `cid`, `prio`, `message`, `system_time_sec`, `monotonic_time_sec`), with
+//! `cpid`, `cid`, `prio`, `message`, `system_time_sec`, `monotonic_time_sec`), with
 //! `prio` as its name (`fatal`, `error`, `warn`, `notice`, `info`, `debug`,
 //! `verbose`).
 //!
@@ -239,7 +239,7 @@ pub fn sample_value(session: &str, s: &Sample) -> Value {
 /// One log entry, with the priority by name.
 fn log_entry(e: &logger::LogEntry) -> Value {
     json!({
-        "app_name": e.app_name, "pid": e.pid, "cid": e.cid, "prio": prio_name(e.prio),
+        "app_name": e.app_name, "pid": e.pid, "cpid": e.cpid, "cid": e.cid, "prio": prio_name(e.prio),
         "message": e.message, "system_time_sec": e.system_time_sec,
         "monotonic_time_sec": e.monotonic_time_sec,
     })
@@ -375,7 +375,7 @@ mod tests {
     fn log_package_lists_entries() {
         let pkg = logger::LogPackage {
             entry: vec![
-                logger::LogEntry { app_name: "app".into(), pid: 7, cid: u64::MAX, prio: 2, message: "low disk".into(), system_time_sec: 5, monotonic_time_sec: 3 },
+                logger::LogEntry { app_name: "app".into(), pid: 7, cpid: 2, cid: u64::MAX, prio: 2, message: "low disk".into(), system_time_sec: 5, monotonic_time_sec: 3 },
                 logger::LogEntry { app_name: "b".into(), prio: 4, ..Default::default() },
             ],
         };
@@ -384,6 +384,7 @@ mod tests {
         assert_eq!(v["entry"].as_array().unwrap().len(), 2);
         assert_eq!(v["entry"][0]["prio"], "warn");
         assert_eq!(v["entry"][0]["cid"], u64::MAX);
+        assert_eq!((v["entry"][0]["pid"].as_u64(), v["entry"][0]["cpid"].as_u64()), (Some(7), Some(2)));
         assert_eq!(v["entry"][0]["message"], "low disk");
         assert_eq!(v["entry"][0]["system_time_sec"], 5);
         assert_eq!(v["entry"][1]["prio"], "info");
