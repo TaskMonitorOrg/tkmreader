@@ -14,14 +14,18 @@ recorded by either tool can be opened by the other.
 
 - All TaskMonitor data sources: ProcAcct, ProcInfo, ProcEvent, ContextInfo,
   SysProcStat, SysProcMemInfo, SysProcPressure, SysProcDiskStats,
-  SysProcBuddyInfo, SysProcWireless and SysProcVMStat.
+  SysProcBuddyInfo, SysProcWireless, SysProcVMStat and the system logger's
+  LogPackages.
+- Streaming collection: the reader sends `StartCollecting` once and reads
+  what the device sends on its lane timers; it never polls.
 - SQLite output in the TkmReader schema, PostgreSQL output in the same tables
   TkmCollector uses.
 - JSON output (one object per line, to a file or `stdout`) with the same
   objects and field names as the C++ reader.
-- Terminal UI: CPU (total and per core), memory, pressure, disks, wireless,
-  process events, vmstat rates, and a sortable process / context table, while
-  recording continues in the background.
+- Terminal UI: a dashboard with CPU (total and per core), memory, pressure,
+  disks, wireless, process events, vmstat rates and a sortable process /
+  context table, and a logs view with the newest log entries, filtered by
+  level and message text, while recording continues in the background.
 - Reconnects automatically every 3 s, and drops a session that stays silent
   longer than `--timeout`.
 
@@ -31,15 +35,20 @@ not supported.
 ## Interface version
 
 TkmReader uses the
-[LibTaskMonitor v1.1.4](https://gitlab.com/taskmonitor/libtaskmonitor/-/tags/v1.1.4)
-interface. The `.proto` schemas in `proto/` (Envelope, Collector, Monitor) are
-vendored unchanged from that release, and `tkmreader --version` reports it as
-`libtkm: 1.1.4`. With `--strict`, the reader stops when a device announces a
-different libtkm version.
+[LibTaskMonitor v1.2.0](https://gitlab.com/taskmonitor/libtaskmonitor/-/tags/v1.2.0)
+interface. The `.proto` schemas in `proto/` (Envelope, Collector, Monitor,
+Logger) are vendored unchanged from that release, and `tkmreader --version`
+reports it as `libtkm: 1.2.0`. With `--strict`, the reader stops when a device
+announces a different libtkm version.
 
-LibTaskMonitor v1.1.4 removed the deprecated protobuf control module
-(`Control.proto`, package `tkm.msg.control`). TkmReader never used it, and it is
-no longer vendored or generated here.
+LibTaskMonitor v1.2.0 removed the `Get*` collector requests. After
+`CreateSession` the reader sends `GetStartupData` and `StartCollecting`, and
+the device then sends every data source on its own lane interval
+(`taskmonitor.conf`) until the reader sends `StopCollecting` or disconnects.
+The only other request the reader sends is `KeepAlive`. The same release adds
+the Logger interface: the device forwards log entries it collects as
+`LogPackage` data, which the reader stores in `tkmLogs`, writes to JSON and
+shows in the TUI logs view.
 
 ## Build
 
@@ -116,7 +125,7 @@ General:
   -v, --version              Print version information
   -x, --verbose              Print debug messages
 Output:
-  -i, --init                 Drop the existing database tables first
+  -i, --init                 Reinitialize the database: drop the tables and create them empty
   -d, --database <PATH|URL>  SQLite file or postgresql:// URL
   -j, --json <PATH|stdout>   JSON lines output
       --tui                  Show the live terminal UI while recording
@@ -132,8 +141,9 @@ tkmreader -n board -a 192.168.0.2 -d board.db -j stdout
 PGPASSWORD=secret tkmreader -n board -a 192.168.0.2 \
     -d postgresql://tkm@dbhost:5432/taskmonitor --tui
 
-# Start over with empty tables
+# Start over with empty tables (SQLite or PostgreSQL)
 tkmreader -a 192.168.0.2 -d board.db --init
+tkmreader -a 192.168.0.2 -d postgresql://tkm@dbhost/taskmonitor --init
 ```
 
 Stop with `Ctrl-C`; the open session gets its end time and the database is
@@ -144,11 +154,27 @@ flushed. Log messages go to stderr (`RUST_LOG` overrides the level).
 | Key | Action |
 | --- | --- |
 | `q`, `Esc`, `Ctrl-C` | Quit |
+| `1` / `2` (`F1` / `F2`, `v` toggles) | Dashboard / logs view |
+
+Dashboard:
+
+| Key | Action |
+| --- | --- |
 | `Tab` | Switch between processes and contexts |
 | `↑` `↓` `PgUp` `PgDn` `Home` `End` | Move the selection |
 | `c` `m` `p` `n` | Sort by CPU, memory, PID or name (again to reverse) |
 | `r` | Reverse the sort order |
 | `+` `-` | Widen or narrow the chart window (30 s to 30 min) |
+
+Logs view (newest entry first; the last 10,000 entries are kept):
+
+| Key | Action |
+| --- | --- |
+| `l` | Cycle the lowest level shown (verbose, debug, ... fatal) |
+| `[` `]` | Show fewer or more levels |
+| `/` | Edit the text filter (case-insensitive match on the message); `Enter` keeps it, `Esc` clears it |
+| `x` | Clear both filters |
+| `↑` `↓` `PgUp` `PgDn` `Home` `End` | Move the selection |
 
 `--tui` cannot be combined with `--json stdout`; give a file path instead.
 
@@ -159,12 +185,29 @@ flushed. Log messages go to stderr (`RUST_LOG` overrides the level).
 `MonotonicTime`, `ReceiveTime` and its `SessionId`. Sessions are named
 `<device>.<YYYYmmdd-HHMMSS>`. The schema is defined in `src/store.rs`.
 
+`tkmLogs` holds one row per log entry, linked to its session by `SessionId`
+(foreign key to `tkmSessions.Id`, deleted with the session). Its other
+columns are the `Logger.LogEntry` fields: `AppName`, `PID`, `ContextId` (text,
+as in `tkmProcInfo`), `Priority` (0 fatal, 1 error, 2 warn, 3 notice, 4 info,
+5 debug, 6 verbose, so `Priority <= 2` selects warnings and worse) and
+`Message`, with the entry's own `system_time_sec` and `monotonic_time_sec` in
+`SystemTime` and `MonotonicTime`. `ReceiveTime` is when the package reached
+the reader, as in every other table.
+
+`--init` drops every TkmReader table (data, sessions and devices) and creates
+the current schema empty, in one transaction, on SQLite and PostgreSQL alike.
+Databases from earlier versions get `tkmLogs` added on first use, without
+`--init`.
+
 **JSON.** Each session starts with
 `{"device":"board","session":"<hash>","type":"session"}`, followed by one
 object per sample with `type`, `system_time`, `monotonic_time`,
 `receive_time`, `session` and the sample's fields. Types: `acct`, `procinfo`,
 `ctxinfo`, `procstats`, `stat`, `buddyinfo`, `wireless`, `meminfo`,
-`diskstats`, `psi`, `vmstat`. One fix compared with the C++ reader: `acct.swap`
+`diskstats`, `psi`, `vmstat`, `logpackage`. A `logpackage` object holds the
+package's entries in an `entry` array, each with the `LogEntry` fields
+(`app_name`, `pid`, `cid`, `prio`, `message`, `system_time_sec`,
+`monotonic_time_sec`) and `prio` given by name (`warn`, `info`, ...). One fix compared with the C++ reader: `acct.swap`
 holds the swap-in counters (the C++ reader repeated `acct.ctx` there).
 
 ## Trying it without a device
@@ -185,7 +228,8 @@ cargo doc --document-private-items --no-deps --open
 ```
 
 `TKMREADER_TEST_PG=postgresql://user@host/db cargo test` also runs the
-PostgreSQL round-trip test.
+PostgreSQL round-trip, logs and `--init` test. It drops every TkmReader table
+on that server, so point it at a scratch database.
 
 ### Code layout
 
