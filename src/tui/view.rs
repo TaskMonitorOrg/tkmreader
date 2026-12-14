@@ -536,7 +536,7 @@ fn draw_logs(f: &mut Frame, area: Rect, app: &mut App) {
                 Cell::from(Span::styled(crate::json::prio_name(e.prio), Style::new().fg(color).bold())),
                 Cell::from(e.app_name.clone()),
                 Cell::from(e.pid.to_string()),
-                Cell::from(format!("{:x}", e.cid)),
+                Cell::from(app.model.context_name(e.cid, e.pid).map(str::to_string).unwrap_or_else(|| format!("{:x}", e.cid))),
                 Cell::from(Span::styled(e.message.clone(), Style::new().fg(if e.prio <= Priority::Warn as i32 { color } else { Color::Reset }))),
             ])
         })
