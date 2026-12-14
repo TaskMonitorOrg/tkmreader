@@ -9,7 +9,14 @@
 //! `receive_time` and `session`, plus its data. Keys are sorted, as jsoncpp
 //! sorts them. The `type` values are `acct`, `procinfo`, `ctxinfo`,
 //! `procstats`, `stat`, `buddyinfo`, `wireless`, `meminfo`, `diskstats`,
-//! `psi` and `vmstat`.
+//! `psi`, `vmstat` and `logpackage`.
+//!
+//! A `logpackage` object (LibTaskMonitor v1.2.0) holds the package's entries
+//! under `entry`, an array in arrival order; each entry has the
+//! `logger::LogEntry` fields under their protobuf names (`app_name`, `pid`,
+//! `cid`, `prio`, `message`, `system_time_sec`, `monotonic_time_sec`), with
+//! `prio` as its name (`fatal`, `error`, `warn`, `notice`, `info`, `debug`,
+//! `verbose`).
 //!
 //! One deliberate difference: the C++ reader wrote the `ctx` counters under
 //! `acct.swap` (a copy-paste slip); this writer puts the swap-in counters
@@ -21,7 +28,7 @@ use std::path::Path;
 
 use serde_json::{Map, Value, json};
 
-use crate::proto::monitor;
+use crate::proto::{logger, monitor};
 use crate::sample::{Payload, Sample};
 
 /// Where JSON lines go.
@@ -209,6 +216,11 @@ pub fn sample_value(session: &str, s: &Sample) -> Value {
             }
             "psi"
         }
+        Payload::LogPackage(l) => {
+            let entries: Vec<Value> = l.entry.iter().map(log_entry).collect();
+            head.insert("entry".into(), Value::Array(entries));
+            "logpackage"
+        }
         Payload::SysProcVmStat(v) => {
             let vals = crate::model::vm_values(v);
             let o: Map<String, Value> = crate::model::VM_FIELDS.iter().zip(vals).map(|(k, v)| ((*k).to_string(), json!(v))).collect();
@@ -222,6 +234,21 @@ pub fn sample_value(session: &str, s: &Sample) -> Value {
     head.insert("receive_time".into(), json!(s.times.receive));
     head.insert("session".into(), json!(session));
     Value::Object(head)
+}
+
+/// One log entry, with the priority by name.
+fn log_entry(e: &logger::LogEntry) -> Value {
+    json!({
+        "app_name": e.app_name, "pid": e.pid, "cid": e.cid, "prio": prio_name(e.prio),
+        "message": e.message, "system_time_sec": e.system_time_sec,
+        "monotonic_time_sec": e.monotonic_time_sec,
+    })
+}
+
+/// Name of a `LogEntry.Priority` value, e.g. `"warn"`; the number as text
+/// when this build doesn't know it.
+pub fn prio_name(prio: i32) -> String {
+    logger::log_entry::Priority::try_from(prio).map(|p| p.as_str_name().to_string()).unwrap_or_else(|_| prio.to_string())
 }
 
 /// One /proc/stat CPU line.
@@ -342,6 +369,25 @@ mod tests {
         let v = sample_value("h", &smp(Payload::SysProcVmStat(monitor::SysProcVmStat { oom_kill: 2, ..Default::default() })));
         assert_eq!(v["vmstat"]["oom_kill"], 2);
         assert_eq!(v["vmstat"].as_object().unwrap().len(), 32);
+    }
+
+    #[test]
+    fn log_package_lists_entries() {
+        let pkg = logger::LogPackage {
+            entry: vec![
+                logger::LogEntry { app_name: "app".into(), pid: 7, cid: u64::MAX, prio: 2, message: "low disk".into(), system_time_sec: 5, monotonic_time_sec: 3 },
+                logger::LogEntry { app_name: "b".into(), prio: 4, ..Default::default() },
+            ],
+        };
+        let v = sample_value("h", &smp(Payload::LogPackage(pkg)));
+        assert_eq!(v["type"], "logpackage");
+        assert_eq!(v["entry"].as_array().unwrap().len(), 2);
+        assert_eq!(v["entry"][0]["prio"], "warn");
+        assert_eq!(v["entry"][0]["cid"], u64::MAX);
+        assert_eq!(v["entry"][0]["message"], "low disk");
+        assert_eq!(v["entry"][0]["system_time_sec"], 5);
+        assert_eq!(v["entry"][1]["prio"], "info");
+        assert_eq!(prio_name(42), "42");
     }
 
     #[test]

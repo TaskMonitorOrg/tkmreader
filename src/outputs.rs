@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! The outputs a session is written to: the database [`Recorder`] and the
-//! [`JsonWriter`], plus `--init` (drop the existing tables).
+//! [`JsonWriter`], plus `--init` (drop the existing tables and create them
+//! empty, see [`store::reinit`]).
 
 use std::sync::Arc;
 
@@ -9,42 +10,7 @@ use crate::client::DeviceTarget;
 use crate::json::JsonWriter;
 use crate::proto::monitor;
 use crate::sample::Sample;
-use crate::store::{self, DbTarget, PgConfig, Recorder, Table};
-
-/// Drops every TkmReader table, so the next open creates them empty
-/// (`--init`, as the C++ reader's forced database initialization).
-///
-/// # Errors
-/// Database errors as text.
-pub fn drop_tables(db: &DbTarget) -> Result<(), String> {
-    let mut names: Vec<&str> = Table::ALL.iter().map(|t| t.name()).collect();
-    names.extend(["tkmSessions", "tkmDevices"]);
-    match db {
-        DbTarget::Sqlite(path) => {
-            if !path.exists() {
-                return Ok(());
-            }
-            let c = rusqlite::Connection::open(path).map_err(|e| e.to_string())?;
-            let sql: String = names.iter().map(|n| format!("DROP TABLE IF EXISTS {n};")).collect();
-            c.execute_batch(&sql).map_err(|e| e.to_string())
-        }
-        DbTarget::Postgres(cfg) => {
-            let mut c = pg_connect(cfg).map_err(|e| e.to_string())?;
-            let sql: String = names.iter().map(|n| format!("DROP TABLE IF EXISTS {n} CASCADE;")).collect();
-            c.batch_execute(&sql).map_err(|e| e.to_string())
-        }
-    }
-}
-
-/// Opens a PostgreSQL connection (plain TCP), as the recorder does.
-fn pg_connect(cfg: &PgConfig) -> Result<postgres::Client, postgres::Error> {
-    let mut c = postgres::Config::new();
-    c.host(&cfg.host).port(cfg.port).dbname(&cfg.dbname).user(&cfg.user).application_name("TkmReader");
-    if !cfg.password.is_empty() {
-        c.password(&cfg.password);
-    }
-    c.connect(postgres::NoTls)
-}
+use crate::store::{self, DbTarget, Recorder};
 
 /// Database and JSON outputs of one run.
 pub struct Outputs {
@@ -62,7 +28,7 @@ impl Outputs {
     /// Opens the outputs.
     ///
     /// # Arguments
-    /// * `db` - Database, if any; with `init` its tables are dropped first.
+    /// * `db` - Database, if any; with `init` it is reinitialized first.
     /// * `json` - JSON destination (`stdout` or a path), if any.
     /// * `device_name` - Name for the JSON session header.
     ///
@@ -72,11 +38,17 @@ impl Outputs {
         let recorder = match db {
             Some(db) => {
                 if init {
-                    drop_tables(db).map_err(|e| format!("cannot initialize database {}: {e}", db.detail()))?;
+                    store::reinit(db).map_err(|e| format!("cannot initialize database {}: {e}", db.detail()))?;
+                    log::info!("database {} initialized", db.detail());
                 }
                 Some(Recorder::open(db).map_err(|e| format!("cannot open database {}: {e}", db.detail()))?)
             }
-            None => None,
+            None => {
+                if init {
+                    log::warn!("--init has no effect without --database");
+                }
+                None
+            }
         };
         let json = match json {
             Some(dest) => Some(JsonWriter::open(dest).map_err(|e| format!("cannot open JSON output {dest}: {e}"))?),

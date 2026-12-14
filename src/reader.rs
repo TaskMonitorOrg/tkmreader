@@ -20,7 +20,7 @@ use std::time::{Duration, Instant};
 use crate::cli::Args;
 use crate::client::{self, ClientConfig, ClientEvent, ClientHandle, LaneInfo};
 use crate::outputs::Outputs;
-use crate::proto::{SCHEMA_VERSION, monitor};
+use crate::proto::{SCHEMA_VERSION, monitor, monitor::session_info::DataSource};
 use crate::sample::Sample;
 
 /// Descriptor id the reader sends; it seeds the session hash on the device
@@ -189,7 +189,13 @@ impl Engine {
                 for l in &lanes {
                     log::debug!("lane {} every {:?}: {:?}", l.name, l.interval, l.sources);
                 }
-                let fastest = lanes.iter().filter(|l| !l.interval.is_zero() && !l.sources.is_empty()).map(|l| l.interval).min();
+                // Log packages only come when there are entries, so a lane
+                // with nothing else doesn't say when data is due.
+                let fastest = lanes
+                    .iter()
+                    .filter(|l| !l.interval.is_zero() && l.sources.iter().any(|s| *s != DataSource::LogPackage))
+                    .map(|l| l.interval)
+                    .min();
                 self.watchdog = self.args.inactivity_timeout().max(fastest.unwrap_or_default() + Duration::from_secs(1));
                 self.outputs.begin(&info, &target, started);
                 self.last_data = Instant::now();
@@ -231,11 +237,17 @@ impl Engine {
         Control::Continue
     }
 
-    /// Stops the client and closes the session (the database is flushed
-    /// when the engine is dropped).
+    /// Stops the client (waiting up to 0.5 s for it to send
+    /// `StopCollecting` and close) and closes the session (the database is
+    /// flushed when the engine is dropped).
     pub fn stop(&mut self) {
         if let Some(c) = self.client.take() {
             c.stop();
+            // Give the client a moment to send StopCollecting and close.
+            let deadline = Instant::now() + Duration::from_millis(500);
+            while !c.is_finished() && Instant::now() < deadline {
+                std::thread::sleep(Duration::from_millis(10));
+            }
         }
         self.close_session();
     }
