@@ -9,6 +9,9 @@
 //! ┌ processes or contexts table ──────────────────────────────────────────┐
 //! └ keys ─────────────────────────────────────────────────────────────────┘
 //! ```
+//!
+//! The logs view keeps the header and footer and fills the rest with the log
+//! entries table, newest first, under a line with the active filters.
 
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
@@ -17,7 +20,8 @@ use ratatui::symbols::Marker;
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Axis, Block, BorderType, Cell, Chart, Dataset, GraphType, Paragraph, Row, Table};
 
-use super::{App, SortKey, Tab};
+use super::{App, LEVELS, SortKey, Tab, View};
+use crate::proto::logger::log_entry::Priority;
 use crate::cli::Args;
 use crate::model::{Model, Series};
 use crate::reader::Engine;
@@ -48,6 +52,12 @@ pub fn draw(f: &mut Frame, app: &mut App, engine: &Engine, args: &Args) {
     ])
     .areas(f.area());
     draw_header(f, header, app, engine, args);
+    if app.view == View::Logs {
+        let body = Rect { height: footer.y.saturating_sub(top.y), ..top };
+        draw_logs(f, body, app);
+        draw_footer(f, footer, app);
+        return;
+    }
 
     let [cpu, mem] = Layout::horizontal([Constraint::Percentage(62), Constraint::Percentage(38)]).areas(top);
     draw_cpu(f, cpu, app);
@@ -151,7 +161,17 @@ fn draw_header(f: &mut Frame, area: Rect, app: &App, engine: &Engine, args: &Arg
     if let Some(e) = engine.outputs.last_error() {
         out = format!("{out} · DB error: {e}");
     }
+    let tab = |label: String, on: bool| {
+        if on {
+            Span::styled(format!(" {label} "), Style::new().fg(Color::Black).bg(ACCENT).bold())
+        } else {
+            Span::styled(format!(" {label} "), Style::new().fg(Color::Gray))
+        }
+    };
     let l1 = Line::from(vec![
+        tab("1 dashboard".into(), app.view == View::Dashboard),
+        tab(format!("2 logs ({})", app.model.log_total), app.view == View::Logs),
+        Span::raw("  "),
         Span::styled("tkmreader ", Style::new().fg(ACCENT).bold()),
         Span::raw(format!("{} ({}:{})", args.name, args.address, args.port)),
         Span::styled("  session ", Style::new().fg(Color::DarkGray)),
@@ -451,15 +471,124 @@ fn draw_contexts(f: &mut Frame, area: Rect, app: &mut App) {
 /// Key help and the newest log line.
 fn draw_footer(f: &mut Frame, area: Rect, app: &App) {
     let key = |k: &'static str| Span::styled(k, Style::new().fg(ACCENT).bold());
-    let mut spans = vec![
-        key("q"), Span::raw(" quit  "),
-        key("tab"), Span::raw(" procs/contexts  "),
-        key("c m p n"), Span::raw(" sort  "),
-        key("r"), Span::raw(" reverse  "),
-        key("+ -"), Span::raw(" window  "),
-    ];
+    let mut spans = if app.log_filter.editing {
+        vec![key("enter"), Span::raw(" keep filter  "), key("esc"), Span::raw(" clear filter  ")]
+    } else if app.view == View::Logs {
+        vec![
+            key("q"), Span::raw(" quit  "),
+            key("1 2"), Span::raw(" view  "),
+            key("l [ ]"), Span::raw(" level  "),
+            key("/"), Span::raw(" text filter  "),
+            key("x"), Span::raw(" clear filters  "),
+        ]
+    } else {
+        vec![
+            key("q"), Span::raw(" quit  "),
+            key("1 2"), Span::raw(" view  "),
+            key("tab"), Span::raw(" procs/contexts  "),
+            key("c m p n"), Span::raw(" sort  "),
+            key("r"), Span::raw(" reverse  "),
+            key("+ -"), Span::raw(" window  "),
+        ]
+    };
     if let Some(l) = app.log.back() {
         spans.push(Span::styled(format!("│ {l}"), Style::new().fg(Color::DarkGray)));
     }
     f.render_widget(Paragraph::new(Line::from(spans)), area);
+}
+
+/// Colour of a log level.
+fn level_color(prio: i32) -> Color {
+    match Priority::try_from(prio) {
+        Ok(Priority::Fatal) => Color::Magenta,
+        Ok(Priority::Error) => Color::Red,
+        Ok(Priority::Warn) => Color::Yellow,
+        Ok(Priority::Notice) => Color::Cyan,
+        Ok(Priority::Info) => Color::Green,
+        Ok(Priority::Debug) => Color::Gray,
+        _ => Color::DarkGray,
+    }
+}
+
+/// Local date and time of an epoch second, `MM-DD HH:MM:SS`.
+fn local_time(secs: u64) -> String {
+    chrono::DateTime::from_timestamp(secs as i64, 0)
+        .map(|d| d.with_timezone(&chrono::Local).format("%m-%d %H:%M:%S").to_string())
+        .unwrap_or_else(|| secs.to_string())
+}
+
+/// Logs view: a filter line and the entries that pass it, newest first.
+fn draw_logs(f: &mut Frame, area: Rect, app: &mut App) {
+    let [filter_area, table_area] = Layout::vertical([Constraint::Length(1), Constraint::Min(0)]).areas(area);
+    let lf = &app.log_filter;
+    let needle = lf.text.to_lowercase();
+    let rows: Vec<Row> = app
+        .model
+        .logs
+        .iter()
+        .rev()
+        .filter(|e| lf.matches(e, &needle))
+        .map(|e| {
+            let color = level_color(e.prio);
+            Row::new(vec![
+                Cell::from(local_time(e.system_time_sec)),
+                Cell::from(e.monotonic_time_sec.to_string()),
+                Cell::from(Span::styled(crate::json::prio_name(e.prio), Style::new().fg(color).bold())),
+                Cell::from(e.app_name.clone()),
+                Cell::from(e.pid.to_string()),
+                Cell::from(format!("{:x}", e.cid)),
+                Cell::from(Span::styled(e.message.clone(), Style::new().fg(if e.prio <= Priority::Warn as i32 { color } else { Color::Reset }))),
+            ])
+        })
+        .collect();
+    let shown = rows.len();
+
+    // Filter line: the level buttons, then the text filter.
+    let mut spans = vec![
+        Span::styled(" level ", Style::new().fg(Color::DarkGray)),
+        Span::styled(format!("{:<7}", format!("{}+", lf.level.as_str_name())), Style::new().fg(level_color(lf.level as i32)).bold()),
+        Span::styled(" │ ", Style::new().fg(Color::DarkGray)),
+    ];
+    for l in LEVELS {
+        let on = (l as i32) <= (lf.level as i32);
+        let style = if on { Style::new().fg(level_color(l as i32)).bold() } else { Style::new().fg(Color::DarkGray) };
+        spans.push(Span::styled(format!("{} ", l.as_str_name()), style));
+    }
+    spans.push(Span::styled("  text ", Style::new().fg(Color::DarkGray)));
+    if lf.editing {
+        spans.push(Span::styled(format!("{}▏", lf.text), Style::new().fg(Color::White).bg(Color::DarkGray)));
+    } else if lf.text.is_empty() {
+        spans.push(Span::styled("(none, / to edit)", Style::new().fg(Color::DarkGray)));
+    } else {
+        spans.push(Span::styled(format!("\"{}\"", lf.text), Style::new().fg(ACCENT)));
+    }
+    f.render_widget(Paragraph::new(Line::from(spans)), filter_area);
+
+    let kept = app.model.logs.len();
+    let title = if lf.active() {
+        format!("logs · {shown} of {kept} kept · {} received", app.model.log_total)
+    } else {
+        format!("logs · {kept} kept · {} received", app.model.log_total)
+    };
+    let t = Table::new(
+        rows,
+        [
+            Constraint::Length(14),
+            Constraint::Length(8),
+            Constraint::Length(7),
+            Constraint::Length(16),
+            Constraint::Length(7),
+            Constraint::Length(16),
+            Constraint::Min(20),
+        ],
+    )
+    .header(Row::new(["time", "mono", "level", "app", "pid", "context", "message"]).style(Style::new().fg(Color::Gray).bold()))
+    .row_highlight_style(selected())
+    .block(panel(&title));
+    if shown == 0 {
+        app.log_table.select(Some(0));
+    } else if app.log_table.selected().is_some_and(|k| k >= shown) {
+        app.log_table.select(Some(shown - 1));
+    }
+    f.render_stateful_widget(t, table_area, &mut app.log_table);
 }

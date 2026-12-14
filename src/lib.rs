@@ -8,7 +8,7 @@
 //! so both tools speak the same protocol and write the same schema:
 //! - [`proto`]: types generated from the LibTaskMonitor .proto files
 //! - [`wire`]: envelope framing and `Any` packing
-//! - [`client`]: TCP session state machine (descriptor, CreateSession, lane timers)
+//! - [`client`]: TCP session state machine (descriptor, CreateSession, StartCollecting, streamed data)
 //! - [`store`]: SQLite and PostgreSQL recorder using the TkmReader schema
 //! - [`model`]: in-memory time series and snapshots the TUI draws from
 //! - [`sample`] (decoded samples and their clocks) and [`hash`] (the Jenkins
