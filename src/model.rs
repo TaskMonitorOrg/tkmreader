@@ -16,13 +16,15 @@
 
 use std::collections::{BTreeMap, HashMap, VecDeque};
 
-use crate::proto::monitor;
+use crate::proto::{logger, monitor};
 use crate::sample::{Payload, Sample, TimeSource, Times};
 
 /// Points kept per system-wide series (2 h at 1 s sampling).
 pub const SERIES_CAP: usize = 7200;
 /// Points kept per process or context series.
 pub const ENTITY_CAP: usize = 900;
+/// Log entries kept for the log view (the newest ones).
+pub const LOG_CAP: usize = 10_000;
 /// Plot points drawn per line; longer windows are thinned.
 pub const MAX_PLOT_POINTS: usize = 3000;
 
@@ -357,6 +359,12 @@ pub struct Model {
     pub vm_pgout: Series,
     /// Newest /proc/buddyinfo rows (node, zone, free blocks per order).
     pub buddy: Vec<monitor::BuddyInfo>,
+
+    // Logs
+    /// The newest [`LOG_CAP`] log entries, oldest first.
+    pub logs: VecDeque<logger::LogEntry>,
+    /// Log entries received in total, including those no longer kept.
+    pub log_total: u64,
 }
 
 /// KiB (as /proc reports memory) to MiB.
@@ -575,6 +583,12 @@ impl Model {
             Payload::SysProcBuddyInfo(b) => {
                 self.buddy = b.node.clone();
             }
+            Payload::LogPackage(l) => {
+                self.log_total += l.entry.len() as u64;
+                self.logs.extend(l.entry.iter().cloned());
+                let excess = self.logs.len().saturating_sub(LOG_CAP);
+                self.logs.drain(..excess);
+            }
         }
     }
 
@@ -639,5 +653,19 @@ mod tests {
         let pids: Vec<u32> = m.procs.iter().map(|p| p.pid).collect();
         assert_eq!(pids, [1, 3, 7], "new processes appear, exited ones go");
         assert!(!m.proc_hist.contains_key(&2));
+    }
+
+    #[test]
+    fn logs_keep_the_newest_entries() {
+        let pkg = |n: usize| logger::LogPackage {
+            entry: (0..n).map(|k| logger::LogEntry { message: k.to_string(), ..Default::default() }).collect(),
+        };
+        let mut m = Model::new();
+        m.ingest(&Sample { times: t(1), payload: Payload::LogPackage(pkg(LOG_CAP)) });
+        m.ingest(&Sample { times: t(2), payload: Payload::LogPackage(pkg(3)) });
+        assert_eq!(m.logs.len(), LOG_CAP);
+        assert_eq!(m.log_total, LOG_CAP as u64 + 3);
+        assert_eq!(m.logs.back().unwrap().message, "2");
+        assert_eq!(m.logs.front().unwrap().message, "3");
     }
 }
