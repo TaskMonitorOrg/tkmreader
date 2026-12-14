@@ -365,6 +365,9 @@ pub struct Model {
     pub logs: VecDeque<logger::LogEntry>,
     /// Log entries received in total, including those no longer kept.
     pub log_total: u64,
+    /// Context names by context id, from every ProcInfo and ContextInfo
+    /// sample so far (see [`Model::context_name`]).
+    pub ctx_names: HashMap<u64, String>,
 }
 
 /// KiB (as /proc reports memory) to MiB.
@@ -500,6 +503,9 @@ impl Model {
                     h.pss.push(t, kb_to_mb(e.mem_pss));
                     h.last_seen = t.monotonic;
                 }
+                for e in &p.entry {
+                    self.remember_context(e.ctx_id, &e.ctx_name);
+                }
                 // Forget processes gone from the latest snapshot.
                 let alive: std::collections::HashSet<u32> = p.entry.iter().map(|e| e.pid).collect();
                 self.proc_hist.retain(|pid, _| alive.contains(pid));
@@ -520,6 +526,9 @@ impl Model {
                     h.rss.push(t, kb_to_mb(e.total_mem_rss));
                     h.pss.push(t, kb_to_mb(e.total_mem_pss));
                     h.last_seen = t.monotonic;
+                }
+                for e in &c.entry {
+                    self.remember_context(e.ctx_id, &e.ctx_name);
                 }
                 let alive: std::collections::HashSet<u64> = c.entry.iter().map(|e| e.ctx_id).collect();
                 self.ctx_hist.retain(|id, _| alive.contains(id));
@@ -590,6 +599,28 @@ impl Model {
                 self.logs.drain(..excess);
             }
         }
+    }
+
+    /// Records the name of a context id, if the name is known.
+    fn remember_context(&mut self, id: u64, name: &str) {
+        if !name.is_empty() && self.ctx_names.get(&id).is_none_or(|n| n != name) {
+            self.ctx_names.insert(id, name.to_string());
+        }
+    }
+
+    /// Name of the context a log entry came from.
+    ///
+    /// Looks up `ctx_id` among the contexts seen in ProcInfo and ContextInfo;
+    /// when that id is unknown (or 0, which the device sends when it could
+    /// not tell), the context of process `pid` in the newest process list.
+    ///
+    /// # Returns
+    /// The name, or `None` when neither is known.
+    pub fn context_name(&self, ctx_id: u64, pid: u32) -> Option<&str> {
+        if let Some(n) = self.ctx_names.get(&ctx_id).filter(|_| ctx_id != 0) {
+            return Some(n);
+        }
+        self.procs.iter().find(|p| p.pid == pid).map(|p| p.ctx_name.as_str()).filter(|n| !n.is_empty())
     }
 
     /// Latest x value on the chosen time axis.
@@ -667,5 +698,23 @@ mod tests {
         assert_eq!(m.log_total, LOG_CAP as u64 + 3);
         assert_eq!(m.logs.back().unwrap().message, "2");
         assert_eq!(m.logs.front().unwrap().message, "3");
+    }
+
+    #[test]
+    fn log_contexts_get_names() {
+        let mut m = Model::new();
+        let procs = monitor::ProcInfo {
+            entry: vec![
+                monitor::ProcInfoEntry { pid: 5, ctx_id: 42, ctx_name: "app".into(), ..Default::default() },
+                monitor::ProcInfoEntry { pid: 6, ctx_id: 7, ctx_name: "db".into(), ..Default::default() },
+            ],
+        };
+        m.ingest(&Sample { times: t(1), payload: Payload::ProcInfo(procs) });
+        assert_eq!(m.context_name(42, 99), Some("app"), "by context id");
+        assert_eq!(m.context_name(0, 6), Some("db"), "unknown id: by pid");
+        assert_eq!(m.context_name(1, 99), None);
+        // Names stay known after the process exits.
+        m.ingest(&Sample { times: t(2), payload: Payload::ProcInfo(monitor::ProcInfo::default()) });
+        assert_eq!(m.context_name(42, 5), Some("app"));
     }
 }
