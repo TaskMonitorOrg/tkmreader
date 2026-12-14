@@ -35,10 +35,10 @@ not supported.
 ## Interface version
 
 TkmReader uses the
-[LibTaskMonitor v1.2.0](https://gitlab.com/taskmonitor/libtaskmonitor/-/tags/v1.2.0)
+[LibTaskMonitor v1.3.0](https://gitlab.com/taskmonitor/libtaskmonitor/-/tags/v1.3.0)
 interface. The `.proto` schemas in `proto/` (Envelope, Collector, Monitor,
 Logger) are vendored unchanged from that release, and `tkmreader --version`
-reports it as `libtkm: 1.2.0`. With `--strict`, the reader stops when a device
+reports it as `libtkm: 1.3.0`. With `--strict`, the reader stops when a device
 announces a different libtkm version.
 
 LibTaskMonitor v1.2.0 removed the `Get*` collector requests. After
@@ -48,7 +48,10 @@ the device then sends every data source on its own lane interval
 The only other request the reader sends is `KeepAlive`. The same release adds
 the Logger interface: the device forwards log entries it collects as
 `LogPackage` data, which the reader stores in `tkmLogs`, writes to JSON and
-shows in the TUI logs view.
+shows in the TUI logs view. v1.3.0 adds `cpid` to `LogEntry` (the process id
+in the logger's own pid namespace; `pid` is the id in the root namespace) and
+renumbers the fields after it, so a v1.3.0 reader cannot decode log entries
+from a v1.2.0 device.
 
 ## Build
 
@@ -187,7 +190,8 @@ Logs view (newest entry first; the last 10,000 entries are kept):
 
 `tkmLogs` holds one row per log entry, linked to its session by `SessionId`
 (foreign key to `tkmSessions.Id`, deleted with the session). Its other
-columns are the `Logger.LogEntry` fields: `AppName`, `PID`, `ContextId` (text,
+columns are the `Logger.LogEntry` fields: `AppName`, `PID` (root pid
+namespace), `CPID` (the logger's pid namespace), `ContextId` (text,
 as in `tkmProcInfo`), `Priority` (0 fatal, 1 error, 2 warn, 3 notice, 4 info,
 5 debug, 6 verbose, so `Priority <= 2` selects warnings and worse) and
 `Message`, with the entry's own `system_time_sec` and `monotonic_time_sec` in
@@ -196,8 +200,8 @@ the reader, as in every other table.
 
 `--init` drops every TkmReader table (data, sessions and devices) and creates
 the current schema empty, in one transaction, on SQLite and PostgreSQL alike.
-Databases from earlier versions get `tkmLogs` added on first use, without
-`--init`.
+Databases from earlier versions get `tkmLogs` added on first use, and a
+`tkmLogs` without `CPID` gets the column (0 in old rows), without `--init`.
 
 **JSON.** Each session starts with
 `{"device":"board","session":"<hash>","type":"session"}`, followed by one
@@ -206,7 +210,7 @@ object per sample with `type`, `system_time`, `monotonic_time`,
 `ctxinfo`, `procstats`, `stat`, `buddyinfo`, `wireless`, `meminfo`,
 `diskstats`, `psi`, `vmstat`, `logpackage`. A `logpackage` object holds the
 package's entries in an `entry` array, each with the `LogEntry` fields
-(`app_name`, `pid`, `cid`, `prio`, `message`, `system_time_sec`,
+(`app_name`, `pid`, `cpid`, `cid`, `prio`, `message`, `system_time_sec`,
 `monotonic_time_sec`) and `prio` given by name (`warn`, `info`, ...). One fix compared with the C++ reader: `acct.swap`
 holds the swap-in counters (the C++ reader repeated `acct.ctx` there).
 
