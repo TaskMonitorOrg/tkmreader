@@ -91,8 +91,10 @@ pub fn create_tables() -> String {
 pub fn open_rw(cfg: &PgConfig) -> Result<Client> {
     let mut c = connect(cfg)?;
     c.batch_execute(&create_tables())?;
-    // tkmLogs from TkmReader 2.0.0-beta (LibTaskMonitor v1.2.0) lacks CPID.
-    c.batch_execute("ALTER TABLE tkmLogs ADD COLUMN IF NOT EXISTS CPID BIGINT NOT NULL DEFAULT 0;")?;
+    // Tables from older TkmReader 2.0.0 betas lack the later columns.
+    for (table, column) in super::ADDED_COLUMNS {
+        c.batch_execute(&format!("ALTER TABLE {table} ADD COLUMN IF NOT EXISTS {column} BIGINT NOT NULL DEFAULT 0;"))?;
+    }
     Ok(c)
 }
 

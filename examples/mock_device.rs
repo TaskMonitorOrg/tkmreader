@@ -325,6 +325,7 @@ impl Sim {
                         comm: p.comm.clone(),
                         pid: p.pid,
                         ppid: p.ppid,
+                        nstgid: if p.ctx == 0 { p.pid } else { p.pid % 97 + 1 },
                         ctx_id: CONTEXTS[p.ctx].1,
                         ctx_name: CONTEXTS[p.ctx].0.into(),
                         cpu_time: p.cpu_time,
