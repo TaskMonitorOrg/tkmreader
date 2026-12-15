@@ -110,7 +110,7 @@ pub fn sample_value(session: &str, s: &Sample) -> Value {
                 head.insert(
                     e.pid.to_string(),
                     json!({
-                        "comm": e.comm, "pid": e.pid, "ppid": e.ppid, "ctx_id": e.ctx_id,
+                        "comm": e.comm, "pid": e.pid, "ppid": e.ppid, "nstgid": e.nstgid, "ctx_id": e.ctx_id,
                         "ctx_name": e.ctx_name, "cpu_time": e.cpu_time, "cpu_percent": e.cpu_percent,
                         "mem_rss": e.mem_rss, "mem_pss": e.mem_pss, "fd_count": e.fd_count,
                     }),
@@ -345,6 +345,8 @@ mod tests {
 
         let p = monitor::ProcInfo { entry: vec![monitor::ProcInfoEntry { pid: 42, comm: "x".into(), ..Default::default() }] };
         assert_eq!(sample_value("h", &smp(Payload::ProcInfo(p)))["42"]["comm"], "x");
+        let p = monitor::ProcInfo { entry: vec![monitor::ProcInfoEntry { pid: 42, nstgid: 5, ..Default::default() }] };
+        assert_eq!(sample_value("h", &smp(Payload::ProcInfo(p)))["42"]["nstgid"], 5);
 
         let b = monitor::SysProcBuddyInfo { node: vec![monitor::BuddyInfo { name: "Node 0".into(), zone: "DMA".into(), data: "1 2".into() }] };
         assert_eq!(sample_value("h", &smp(Payload::SysProcBuddyInfo(b)))["0"]["zone"], "DMA");
