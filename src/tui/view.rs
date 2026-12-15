@@ -512,11 +512,17 @@ fn level_color(prio: i32) -> Color {
     }
 }
 
-/// Local date and time of an epoch second, `MM-DD HH:MM:SS`.
-fn local_time(secs: u64) -> String {
+/// Local date and time of an epoch second, `MM-DD HH:MM:SS`, followed by
+/// the microseconds of that second, `.uuuuuu`.
+fn local_time(secs: u64, usecs: u32) -> String {
     chrono::DateTime::from_timestamp(secs as i64, 0)
-        .map(|d| d.with_timezone(&chrono::Local).format("%m-%d %H:%M:%S").to_string())
-        .unwrap_or_else(|| secs.to_string())
+        .map(|d| format!("{}.{usecs:06}", d.with_timezone(&chrono::Local).format("%m-%d %H:%M:%S")))
+        .unwrap_or_else(|| mono_time(secs, usecs))
+}
+
+/// Seconds and microseconds of a clock as `S.uuuuuu`.
+fn mono_time(secs: u64, usecs: u32) -> String {
+    format!("{secs}.{usecs:06}")
 }
 
 /// Logs view: a filter line and the entries that pass it, newest first.
@@ -533,8 +539,8 @@ fn draw_logs(f: &mut Frame, area: Rect, app: &mut App) {
         .map(|e| {
             let color = level_color(e.prio);
             Row::new(vec![
-                Cell::from(local_time(e.system_time_sec)),
-                Cell::from(e.monotonic_time_sec.to_string()),
+                Cell::from(local_time(e.system_time_sec, e.system_time_usec)),
+                Cell::from(mono_time(e.monotonic_time_sec, e.monotonic_time_usec)),
                 Cell::from(Span::styled(crate::json::prio_name(e.prio), Style::new().fg(color).bold())),
                 Cell::from(e.app_name.clone()),
                 Cell::from(e.pid.to_string()),
@@ -576,8 +582,8 @@ fn draw_logs(f: &mut Frame, area: Rect, app: &mut App) {
     let t = Table::new(
         rows,
         [
-            Constraint::Length(14),
-            Constraint::Length(8),
+            Constraint::Length(21),
+            Constraint::Length(15),
             Constraint::Length(7),
             Constraint::Length(16),
             Constraint::Length(7),
