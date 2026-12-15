@@ -391,6 +391,7 @@ fn draw_procs(f: &mut Frame, area: Rect, app: &mut App) {
         .map(|p| {
             Row::new(vec![
                 Cell::from(p.pid.to_string()),
+                Cell::from(p.nstgid.to_string()),
                 Cell::from(p.ppid.to_string()),
                 Cell::from(p.comm.clone()),
                 Cell::from(p.ctx_name.clone()),
@@ -408,6 +409,7 @@ fn draw_procs(f: &mut Frame, area: Rect, app: &mut App) {
         [
             Constraint::Length(7),
             Constraint::Length(7),
+            Constraint::Length(7),
             Constraint::Min(16),
             Constraint::Min(12),
             Constraint::Length(5),
@@ -417,7 +419,7 @@ fn draw_procs(f: &mut Frame, area: Rect, app: &mut App) {
             Constraint::Length(10),
         ],
     )
-    .header(Row::new(["pid", "ppid", "name", "context", "cpu%", "rss", "pss", "fds", "cpu time"]).style(Style::new().fg(Color::Gray).bold()))
+    .header(Row::new(["pid", "cpid", "ppid", "name", "context", "cpu%", "rss", "pss", "fds", "cpu time"]).style(Style::new().fg(Color::Gray).bold()))
     .row_highlight_style(selected())
     .block(panel(&table_title(app, "processes", n)));
     f.render_stateful_widget(t, area, &mut app.table);
