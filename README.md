@@ -72,11 +72,9 @@ cargo build --release
 ## Packages
 
 Each release on the
-[Releases page](https://gitlab.com/taskmonitor/tkmreader/-/releases) has
+[Releases page](https://github.com/TaskMonitorOrg/tkmreader/releases) has
 Debian packages for Ubuntu 24.04 LTS and 26.04 LTS and a snap (core24), for
-amd64 and arm64. The files are kept in the project's
-[package registry](https://gitlab.com/taskmonitor/tkmreader/-/packages)
-under `tkmreader/<tag>`.
+amd64 and arm64.
 
 ```sh
 # Ubuntu 24.04 LTS or 26.04 LTS
@@ -116,10 +114,10 @@ snapcraft pack                      # or --destructive-mode on Ubuntu 24.04
    `Cargo.lock`), for example `2.0.0-beta1`, and merge it to `main`.
 2. Push the tag `v` + that version without the `-`, for example
    `git tag -a v2.0.0beta1 -m "TkmReader v2.0.0beta1" && git push origin v2.0.0beta1`,
-   or create the release with that new tag under Deploy > Releases.
-3. The tag pipeline checks that the tag matches `Cargo.toml`, builds the six
-   packages, uploads them to the package registry and creates (or completes)
-   the GitLab release with links to them.
+   or create the release with that new tag on the Releases page.
+3. The `Packages` workflow runs the CI checks, checks that the tag matches
+   `Cargo.toml`, builds the six packages and creates (or completes) the GitHub
+   release with them attached.
 
 ## Usage
 
