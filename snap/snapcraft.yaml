@@ -21,7 +21,7 @@ issues: https://github.com/TaskMonitorOrg/tkmreader/issues
 adopt-info: tkmreader
 
 base: core24
-grade: devel
+grade: stable
 confinement: strict
 
 platforms:
