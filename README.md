@@ -1,13 +1,12 @@
 # TkmReader
 
-Reads data from a [TaskMonitor](https://gitlab.com/taskmonitor/taskmonitor)
+Reads data from a [TaskMonitor](https://github.com/TaskMonitorOrg/taskmonitor)
 device over TCP and stores it in **SQLite**, **PostgreSQL** and/or **JSON**,
 with an optional btop-style **terminal UI** (`--tui`).
 
-This is the Rust rewrite of the C++
-[tkm-reader](https://gitlab.com/taskmonitor/tkm-reader). It shares its
-protocol, schema and recorder code with
-[TkmViewer-RS](https://gitlab.com/taskmonitor/tkmviewer-rs), so sessions
+This is the Rust rewrite of the original C++ TkmReader, which it replaces. It
+shares its protocol, schema and recorder code with
+[TkmViewer-RS](https://github.com/TaskMonitorOrg/tkmviewer), so sessions
 recorded by either tool can be opened by the other.
 
 ## Features
@@ -35,7 +34,7 @@ not supported.
 ## Interface version
 
 TkmReader uses the
-[LibTaskMonitor v1.4.1](https://gitlab.com/taskmonitor/libtaskmonitor/-/tags/v1.4.1)
+[LibTaskMonitor v1.4.1](https://github.com/TaskMonitorOrg/libtaskmonitor/tree/v1.4.1)
 interface. The `.proto` schemas in `proto/` (Envelope, Collector, Monitor,
 Logger) are vendored unchanged from that release, and `tkmreader --version`
 reports it as `libtkm: 1.4.1`. With `--strict`, the reader stops when a device

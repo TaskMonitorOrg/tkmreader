@@ -14,9 +14,9 @@ description: |
   Sessions use the same schema as TkmViewer, so recordings made by either tool
   can be opened by the other.
 license: GPL-3.0-or-later
-website: https://gitlab.com/taskmonitor/tkmreader
-source-code: https://gitlab.com/taskmonitor/tkmreader
-issues: https://gitlab.com/taskmonitor/tkmreader/-/issues
+website: https://github.com/TaskMonitorOrg/tkmreader
+source-code: https://github.com/TaskMonitorOrg/tkmreader
+issues: https://github.com/TaskMonitorOrg/tkmreader/issues
 # The version comes from Cargo.toml (see the tkmreader part).
 adopt-info: tkmreader
 
