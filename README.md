@@ -77,10 +77,10 @@ amd64 and arm64.
 
 ```sh
 # Ubuntu 24.04 LTS or 26.04 LTS
-sudo apt install ./tkmreader-v2.0.0beta1-ubuntu24.04-amd64.deb
+sudo apt install ./tkmreader-v2.0.0beta2-ubuntu24.04-amd64.deb
 
 # Snap (not from the Snap Store, hence --dangerous)
-sudo snap install --dangerous ./tkmreader-v2.0.0beta1-amd64.snap
+sudo snap install --dangerous ./tkmreader-v2.0.0beta2-amd64.snap
 sudo snap connect tkmreader:removable-media   # optional, for USB drives
 ```
 
@@ -110,9 +110,9 @@ snapcraft pack                      # or --destructive-mode on Ubuntu 24.04
 ### Releasing
 
 1. Set `version` in `Cargo.toml` (and run `cargo check` to update
-   `Cargo.lock`), for example `2.0.0-beta1`, and merge it to `main`.
+   `Cargo.lock`), for example `2.0.0-beta2`, and merge it to `main`.
 2. Push the tag `v` + that version without the `-`, for example
-   `git tag -a v2.0.0beta1 -m "TkmReader v2.0.0beta1" && git push origin v2.0.0beta1`,
+   `git tag -a v2.0.0beta2 -m "TkmReader v2.0.0beta2" && git push origin v2.0.0beta2`,
    or create the release with that new tag on the Releases page.
 3. The `Packages` workflow runs the CI checks, checks that the tag matches
    `Cargo.toml`, builds the six packages and creates (or completes) the GitHub
