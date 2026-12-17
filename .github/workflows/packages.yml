@@ -1,0 +1,183 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# Packages for TkmReader (see README.md, "Packages"): Debian packages for
+# Ubuntu 24.04 LTS and 26.04 LTS and the snap (core24), each for amd64 and
+# arm64.
+#
+# - Pull requests and pushes to main that change the packaging: the packages
+#   are built, to check them, and kept as workflow artifacts for a week.
+# - A tag vX.Y.Z[pre] whose version matches Cargo.toml (Cargo.toml 2.0.0-beta1
+#   is tag v2.0.0beta1): the CI checks run first, then the packages are built
+#   and attached to a GitHub release named after the tag. The release is
+#   created, or completed when it was made first in the GitHub UI.
+# - By hand (Actions > Packages > Run workflow): builds only.
+name: Packages
+
+on:
+  pull_request:
+    paths: &packaging
+      - .github/workflows/packages.yml
+      - snap/**
+      - Cargo.toml
+      - Cargo.lock
+  push:
+    branches: [main]
+    # Not evaluated for tags: every version tag runs.
+    paths: *packaging
+    tags: ["v[0-9]+.[0-9]+.[0-9]+*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  checks:
+    if: github.ref_type == 'tag'
+    uses: ./.github/workflows/ci.yml
+
+  # The tag must name the version in Cargo.toml without its "-", so the
+  # binary's --version, the packages and the release agree.
+  tag-version:
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - run: |
+          version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1)
+          if [ "v$(echo "$version" | tr -d -)" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::tag $GITHUB_REF_NAME does not match Cargo.toml version $version"
+            exit 1
+          fi
+
+  # Debian packages, built natively on each Ubuntu release so $auto picks up
+  # that release's libc. Package version: 2.0.0~beta1-1~ubuntu24.04.
+  deb:
+    needs: [checks, tag-version]
+    # The two jobs above are skipped when there is no tag.
+    if: ${{ !failure() && !cancelled() }}
+    strategy:
+      matrix:
+        ubuntu: ["24.04", "26.04"]
+        arch: [amd64, arm64]
+    runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
+    container: ubuntu:${{ matrix.ubuntu }}
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    env:
+      DEBIAN_FRONTEND: noninteractive
+      UBUNTU: ${{ matrix.ubuntu }}
+      ARCH: ${{ matrix.arch }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install dependencies
+        # The archive's Rust is older than edition 2024 needs on 24.04.
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends ca-certificates curl gcc libc6-dev dpkg-dev
+          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+      - run: cargo install cargo-deb --locked
+      - name: Build the package
+        run: |
+          label=${GITHUB_SHA::8}
+          if [ "$GITHUB_REF_TYPE" = tag ]; then label=$GITHUB_REF_NAME; fi
+          cargo deb --locked --deb-revision "1~ubuntu${UBUNTU}"
+          mkdir -p dist
+          cp target/debian/tkmreader_*.deb "dist/tkmreader-${label}-ubuntu${UBUNTU}-${ARCH}.deb"
+          dpkg-deb --info dist/*.deb
+      - uses: actions/upload-artifact@v7
+        with:
+          name: deb-ubuntu${{ matrix.ubuntu }}-${{ matrix.arch }}
+          path: dist/
+          if-no-files-found: error
+          retention-days: 7
+
+  # Snap for Ubuntu 24.04 LTS (core24), built in Canonical's snapcraft image
+  # with --destructive-mode, since containers cannot run LXD.
+  snap:
+    needs: [checks, tag-version]
+    if: ${{ !failure() && !cancelled() }}
+    strategy:
+      matrix:
+        arch: [amd64, arm64]
+    runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
+    container: ghcr.io/canonical/snapcraft:8_core24
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    env:
+      ARCH: ${{ matrix.arch }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install dependencies
+        # The Rust plugin needs rustup, which it would take from the rustup
+        # snap outside a container; it installs the toolchain itself.
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends ca-certificates curl
+          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain none
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+      - name: Provide craftctl
+        # Scriptlets call craftctl, which the snapcraft snap puts on PATH but
+        # the image does not.
+        run: |
+          if ! command -v craftctl >/dev/null; then
+            ctl=$(find / -xdev -type f -name craftctl 2>/dev/null | head -n 1 || true)
+            if [ -n "$ctl" ]; then
+              ln -s "$ctl" /usr/local/bin/craftctl
+            else
+              py=$(head -n 1 "$(command -v snapcraft)" | sed 's/^#! *//')
+              printf '#!/bin/sh\nexec %s -c "from craft_parts.ctl import main; main()" "$@"\n' "$py" > /usr/local/bin/craftctl
+              chmod +x /usr/local/bin/craftctl
+            fi
+          fi
+      - name: Build the snap
+        run: |
+          label=${GITHUB_SHA::8}
+          if [ "$GITHUB_REF_TYPE" = tag ]; then label=$GITHUB_REF_NAME; fi
+          snapcraft pack --destructive-mode --verbose
+          mkdir -p dist
+          cp tkmreader_*.snap "dist/tkmreader-${label}-${ARCH}.snap"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: snap-${{ matrix.arch }}
+          path: dist/
+          if-no-files-found: error
+          retention-days: 7
+
+  release:
+    needs: [checks, tag-version, deb, snap]
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ github.ref_name }}
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Create or complete the release
+        run: |
+          cat > notes.md <<EOF
+          TkmReader $TAG
+
+          - Ubuntu 24.04 LTS and 26.04 LTS: \`sudo apt install ./tkmreader-$TAG-ubuntu<release>-<arch>.deb\`
+          - Snap (core24): \`sudo snap install --dangerous ./tkmreader-$TAG-<arch>.snap\`
+          EOF
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            flags=()
+            # Anything after X.Y.Z is a pre-release.
+            if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then flags+=(--prerelease); fi
+            gh release create "$TAG" --verify-tag --title "TkmReader $TAG" --notes-file notes.md "${flags[@]}"
+          fi
+          gh release upload "$TAG" dist/* --clobber
