@@ -6,7 +6,7 @@ edition = "2024"
 rust-version = "1.88"
 description = "Read and store data from TaskMonitor devices (SQLite, PostgreSQL, JSON) with an optional terminal UI"
 license = "GPL-3.0-or-later"
-repository = "https://gitlab.com/taskmonitor/tkmreader"
+repository = "https://github.com/TaskMonitorOrg/tkmreader"
 default-run = "tkmreader"
 
 [lib]

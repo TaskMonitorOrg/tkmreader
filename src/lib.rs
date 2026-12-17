@@ -4,7 +4,7 @@
 //! SQLite, PostgreSQL and/or JSON, with an optional btop-style terminal UI.
 //!
 //! Layers, from the wire up. The first group is shared with TkmViewer-RS
-//! (<https://gitlab.com/taskmonitor/tkmviewer-rs>) and kept in sync with it,
+//! (<https://github.com/TaskMonitorOrg/tkmviewer>) and kept in sync with it,
 //! so both tools speak the same protocol and write the same schema:
 //! - [`proto`]: types generated from the LibTaskMonitor .proto files
 //! - [`wire`]: envelope framing and `Any` packing
