@@ -29,7 +29,7 @@ use ratatui::widgets::TableState;
 
 use crate::cli::Args;
 use crate::model::Model;
-use crate::proto::logger::{self, log_entry::Priority};
+use crate::proto::types::{self, log_entry::Priority};
 use crate::reader::{Control, Engine, Note};
 
 /// Chart windows offered by `+`/`-`, seconds.
@@ -84,7 +84,7 @@ impl LogFilter {
     /// # Arguments
     /// * `e` - The entry.
     /// * `needle` - [`text`](Self::text) in lower case (computed once per frame).
-    pub fn matches(&self, e: &logger::LogEntry, needle: &str) -> bool {
+    pub fn matches(&self, e: &types::LogEntry, needle: &str) -> bool {
         e.prio <= self.level as i32 && (needle.is_empty() || e.message.to_lowercase().contains(needle))
     }
 

@@ -13,7 +13,7 @@
 //!
 //! A `logpackage` object (LibTaskMonitor v1.2.0, `cpid` since v1.3.0, the
 //! `*_usec` fields since v1.4.1) holds the package's entries under `entry`,
-//! an array in arrival order; each entry has the `logger::LogEntry` fields
+//! an array in arrival order; each entry has the `types::LogEntry` fields
 //! under their protobuf names (`app_name`, `pid`, `cpid`, `cid`, `prio`,
 //! `message`, `system_time_sec`, `system_time_usec`, `monotonic_time_sec`,
 //! `monotonic_time_usec`), with
@@ -30,7 +30,7 @@ use std::path::Path;
 
 use serde_json::{Map, Value, json};
 
-use crate::proto::{logger, monitor};
+use crate::proto::types;
 use crate::sample::{Payload, Sample};
 
 /// Where JSON lines go.
@@ -239,7 +239,7 @@ pub fn sample_value(session: &str, s: &Sample) -> Value {
 }
 
 /// One log entry, with the priority by name.
-fn log_entry(e: &logger::LogEntry) -> Value {
+fn log_entry(e: &types::LogEntry) -> Value {
     json!({
         "app_name": e.app_name, "pid": e.pid, "cpid": e.cpid, "cid": e.cid, "prio": prio_name(e.prio),
         "message": e.message, "system_time_sec": e.system_time_sec,
@@ -251,21 +251,21 @@ fn log_entry(e: &logger::LogEntry) -> Value {
 /// Name of a `LogEntry.Priority` value, e.g. `"warn"`; the number as text
 /// when this build doesn't know it.
 pub fn prio_name(prio: i32) -> String {
-    logger::log_entry::Priority::try_from(prio).map(|p| p.as_str_name().to_string()).unwrap_or_else(|_| prio.to_string())
+    types::log_entry::Priority::try_from(prio).map(|p| p.as_str_name().to_string()).unwrap_or_else(|_| prio.to_string())
 }
 
 /// One /proc/stat CPU line.
-fn cpu_stat(c: &monitor::CpuStat) -> Value {
+fn cpu_stat(c: &types::CpuStat) -> Value {
     json!({"all": c.all, "usr": c.usr, "sys": c.sys, "iow": c.iow})
 }
 
 /// One PSI line; the averages are widened from `float` as jsoncpp does.
-fn psi(d: &monitor::PsiData) -> Value {
+fn psi(d: &types::PsiData) -> Value {
     json!({"avg10": d.avg10 as f64, "avg60": d.avg60 as f64, "avg300": d.avg300 as f64, "total": d.total})
 }
 
 /// Fills the `acct` object groups.
-fn proc_acct(head: &mut Map<String, Value>, a: &monitor::ProcAcct) {
+fn proc_acct(head: &mut Map<String, Value>, a: &types::ProcAcct) {
     head.insert(
         "common".into(),
         json!({
@@ -328,7 +328,7 @@ mod tests {
 
     #[test]
     fn header_fields_and_sorted_keys() {
-        let v = sample_value("h1", &smp(Payload::ProcEvent(monitor::ProcEvent { fork_count: 3, ..Default::default() })));
+        let v = sample_value("h1", &smp(Payload::ProcEvent(types::ProcEvent { fork_count: 3, ..Default::default() })));
         assert_eq!(
             serde_json::to_string(&v).unwrap(),
             r#"{"monotonic_time":50,"procstats":{"exec_count":0,"exit_count":0,"fork_count":3,"gid_count":0,"uid_count":0},"receive_time":101,"session":"h1","system_time":100,"type":"procstats"}"#
@@ -337,27 +337,27 @@ mod tests {
 
     #[test]
     fn lists_are_keyed_like_cpp() {
-        let st = monitor::SysProcStat {
-            cpu: Some(monitor::CpuStat { name: "cpu".into(), all: 10, ..Default::default() }),
-            core: vec![monitor::CpuStat { name: "cpu0".into(), all: 7, ..Default::default() }],
+        let st = types::SysProcStat {
+            cpu: Some(types::CpuStat { name: "cpu".into(), all: 10, ..Default::default() }),
+            core: vec![types::CpuStat { name: "cpu0".into(), all: 7, ..Default::default() }],
         };
         let v = sample_value("h", &smp(Payload::SysProcStat(st)));
         assert_eq!(v["type"], "stat");
         assert_eq!(v["cpu"]["all"], 10);
         assert_eq!(v["cpu0"]["all"], 7);
 
-        let p = monitor::ProcInfo { entry: vec![monitor::ProcInfoEntry { pid: 42, comm: "x".into(), ..Default::default() }] };
+        let p = types::ProcInfo { entry: vec![types::ProcInfoEntry { pid: 42, comm: "x".into(), ..Default::default() }] };
         assert_eq!(sample_value("h", &smp(Payload::ProcInfo(p)))["42"]["comm"], "x");
-        let p = monitor::ProcInfo { entry: vec![monitor::ProcInfoEntry { pid: 42, nstgid: 5, ..Default::default() }] };
+        let p = types::ProcInfo { entry: vec![types::ProcInfoEntry { pid: 42, nstgid: 5, ..Default::default() }] };
         assert_eq!(sample_value("h", &smp(Payload::ProcInfo(p)))["42"]["nstgid"], 5);
 
-        let b = monitor::SysProcBuddyInfo { node: vec![monitor::BuddyInfo { name: "Node 0".into(), zone: "DMA".into(), data: "1 2".into() }] };
+        let b = types::SysProcBuddyInfo { node: vec![types::BuddyInfo { name: "Node 0".into(), zone: "DMA".into(), data: "1 2".into() }] };
         assert_eq!(sample_value("h", &smp(Payload::SysProcBuddyInfo(b)))["0"]["zone"], "DMA");
     }
 
     #[test]
     fn psi_skips_missing_groups() {
-        let p = monitor::SysProcPressure { cpu_some: Some(monitor::PsiData { avg10: 1.5, ..Default::default() }), ..Default::default() };
+        let p = types::SysProcPressure { cpu_some: Some(types::PsiData { avg10: 1.5, ..Default::default() }), ..Default::default() };
         let v = sample_value("h", &smp(Payload::SysProcPressure(p)));
         assert_eq!(v["cpu"]["some"]["avg10"], 1.5);
         assert!(v["cpu"].get("full").is_none());
@@ -366,22 +366,22 @@ mod tests {
 
     #[test]
     fn acct_and_vmstat_groups() {
-        let a = monitor::ProcAcct { ac_pid: 9, swp: Some(monitor::ProcAcctSwp { swapin_count: 4, ..Default::default() }), ..Default::default() };
+        let a = types::ProcAcct { ac_pid: 9, swp: Some(types::ProcAcctSwp { swapin_count: 4, ..Default::default() }), ..Default::default() };
         let v = sample_value("h", &smp(Payload::ProcAcct(a)));
         assert_eq!(v["type"], "acct");
         assert_eq!(v["common"]["ac_pid"], 9);
         assert_eq!(v["swap"]["swapin_count"], 4);
-        let v = sample_value("h", &smp(Payload::SysProcVmStat(monitor::SysProcVmStat { oom_kill: 2, ..Default::default() })));
+        let v = sample_value("h", &smp(Payload::SysProcVmStat(types::SysProcVmStat { oom_kill: 2, ..Default::default() })));
         assert_eq!(v["vmstat"]["oom_kill"], 2);
         assert_eq!(v["vmstat"].as_object().unwrap().len(), 32);
     }
 
     #[test]
     fn log_package_lists_entries() {
-        let pkg = logger::LogPackage {
+        let pkg = types::LogPackage {
             entry: vec![
-                logger::LogEntry { app_name: "app".into(), pid: 7, cpid: 2, cid: u64::MAX, prio: 2, message: "low disk".into(), system_time_sec: 5, system_time_usec: 120, monotonic_time_sec: 3, monotonic_time_usec: 45 },
-                logger::LogEntry { app_name: "b".into(), prio: 4, ..Default::default() },
+                types::LogEntry { app_name: "app".into(), pid: 7, cpid: 2, cid: u64::MAX, prio: 2, message: "low disk".into(), system_time_sec: 5, system_time_usec: 120, monotonic_time_sec: 3, monotonic_time_usec: 45 },
+                types::LogEntry { app_name: "b".into(), prio: 4, ..Default::default() },
             ],
         };
         let v = sample_value("h", &smp(Payload::LogPackage(pkg)));

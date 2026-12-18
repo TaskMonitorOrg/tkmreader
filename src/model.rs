@@ -16,7 +16,7 @@
 
 use std::collections::{BTreeMap, HashMap, VecDeque};
 
-use crate::proto::{logger, monitor};
+use crate::proto::types;
 use crate::sample::{Payload, Sample, TimeSource, Times};
 
 /// Points kept per system-wide series (2 h at 1 s sampling).
@@ -155,7 +155,7 @@ pub struct CpuSeries {
 
 impl CpuSeries {
     /// Appends one /proc/stat CPU line (percentages).
-    fn push(&mut self, t: Times, c: &monitor::CpuStat) {
+    fn push(&mut self, t: Times, c: &types::CpuStat) {
         self.all.push(t, c.all as f64);
         self.usr.push(t, c.usr as f64);
         self.sys.push(t, c.sys as f64);
@@ -193,7 +193,7 @@ impl EntityHistory {
 #[derive(Debug, Default)]
 pub struct DiskState {
     /// Newest raw counters.
-    pub latest: monitor::DiskStatEntry,
+    pub latest: types::DiskStatEntry,
     /// When `latest` was sampled.
     pub latest_t: Times,
     /// Reads completed per second.
@@ -214,7 +214,7 @@ pub struct DiskState {
 #[derive(Debug, Default)]
 pub struct WlanState {
     /// Newest raw values.
-    pub latest: monitor::WlanInterface,
+    pub latest: types::WlanInterface,
     /// Link quality.
     pub link: Series,
     /// Signal level, dBm.
@@ -241,7 +241,7 @@ pub const VM_FIELDS: [&str; 32] = [
 ///
 /// # Returns
 /// The 32 cumulative counters.
-pub fn vm_values(v: &monitor::SysProcVmStat) -> [u64; 32] {
+pub fn vm_values(v: &types::SysProcVmStat) -> [u64; 32] {
     [
         v.pgpgin, v.pgpgout, v.pswpin, v.pswpout, v.pgmajfault, v.pgreuse, v.pgsteal_kswapd,
         v.pgsteal_direct, v.pgsteal_khugepaged, v.pgsteal_anon, v.pgsteal_file, v.pgscan_kswapd,
@@ -272,7 +272,7 @@ pub struct Model {
 
     // CPU
     /// Newest /proc/stat sample.
-    pub cpu: Option<monitor::SysProcStat>,
+    pub cpu: Option<types::SysProcStat>,
     /// All-CPU usage history.
     pub cpu_total: CpuSeries,
     /// Per-core total usage history, by core index.
@@ -280,7 +280,7 @@ pub struct Model {
 
     // Memory
     /// Newest /proc/meminfo sample.
-    pub mem: Option<monitor::SysProcMemInfo>,
+    pub mem: Option<types::SysProcMemInfo>,
     /// Memory in use (total minus available), percent of total.
     pub mem_used_pct: Series,
     /// Swap in use, percent of swap total (0 without swap).
@@ -298,7 +298,7 @@ pub struct Model {
 
     // Pressure
     /// Newest PSI sample.
-    pub psi: Option<monitor::SysProcPressure>,
+    pub psi: Option<types::SysProcPressure>,
     /// CPU "some" avg10, percent.
     pub psi_cpu_some: Series,
     /// Memory "some" avg10, percent.
@@ -312,7 +312,7 @@ pub struct Model {
 
     // Process events
     /// Newest process event counters.
-    pub proc_event: Option<monitor::ProcEvent>,
+    pub proc_event: Option<types::ProcEvent>,
     /// `fork_count` of each ProcEvent sample.
     pub ev_fork: Series,
     /// `exec_count` of each ProcEvent sample.
@@ -322,17 +322,17 @@ pub struct Model {
 
     // Processes
     /// Process list of the newest ProcInfo sample.
-    pub procs: Vec<monitor::ProcInfoEntry>,
+    pub procs: Vec<types::ProcInfoEntry>,
     /// When `procs` was sampled.
     pub procs_t: Times,
     /// History per PID, for processes in the newest list.
     pub proc_hist: HashMap<u32, EntityHistory>,
     /// Newest taskstats accounting per PID (pruned after 10 min).
-    pub proc_acct: HashMap<u32, (monitor::ProcAcct, Times)>,
+    pub proc_acct: HashMap<u32, (types::ProcAcct, Times)>,
 
     // Contexts
     /// Context list of the newest ContextInfo sample.
-    pub contexts: Vec<monitor::ContextInfoEntry>,
+    pub contexts: Vec<types::ContextInfoEntry>,
     /// History per context id.
     pub ctx_hist: HashMap<u64, EntityHistory>,
 
@@ -344,7 +344,7 @@ pub struct Model {
 
     // VM / buddy
     /// Newest /proc/vmstat sample and its time.
-    pub vm: Option<(monitor::SysProcVmStat, Times)>,
+    pub vm: Option<(types::SysProcVmStat, Times)>,
     /// Per-second rates of the [`VM_FIELDS`] counters.
     pub vm_rates: [f64; 32],
     /// Major page faults per second.
@@ -358,11 +358,11 @@ pub struct Model {
     /// KiB paged out per second (pgpgout).
     pub vm_pgout: Series,
     /// Newest /proc/buddyinfo rows (node, zone, free blocks per order).
-    pub buddy: Vec<monitor::BuddyInfo>,
+    pub buddy: Vec<types::BuddyInfo>,
 
     // Logs
     /// The newest [`LOG_CAP`] log entries, oldest first.
-    pub logs: VecDeque<logger::LogEntry>,
+    pub logs: VecDeque<types::LogEntry>,
     /// Log entries received in total, including those no longer kept.
     pub log_total: u64,
     /// Context names by context id, from every ProcInfo and ContextInfo
@@ -481,7 +481,7 @@ impl Model {
                 self.mem = Some(*m);
             }
             Payload::SysProcPressure(p) => {
-                let a = |d: &Option<monitor::PsiData>| d.as_ref().map(|d| d.avg10 as f64).unwrap_or(0.0);
+                let a = |d: &Option<types::PsiData>| d.as_ref().map(|d| d.avg10 as f64).unwrap_or(0.0);
                 self.psi_cpu_some.push(t, a(&p.cpu_some));
                 self.psi_mem_some.push(t, a(&p.mem_some));
                 self.psi_mem_full.push(t, a(&p.mem_full));
@@ -646,7 +646,7 @@ mod tests {
     #[test]
     fn disk_rates_from_cumulative_counters() {
         let mut m = Model::new();
-        let disk = |r, busy| monitor::DiskStatEntry {
+        let disk = |r, busy| types::DiskStatEntry {
             name: "sda".into(),
             reads_completed: r,
             io_spent_ms: busy,
@@ -655,7 +655,7 @@ mod tests {
         for (sec, r, busy) in [(10, 100, 0), (12, 300, 1000)] {
             m.ingest(&Sample {
                 times: t(sec),
-                payload: Payload::SysProcDiskStats(monitor::SysProcDiskStats { disk: vec![disk(r, busy)] }),
+                payload: Payload::SysProcDiskStats(types::SysProcDiskStats { disk: vec![disk(r, busy)] }),
             });
         }
         let d = &m.disks["sda"];
@@ -675,8 +675,8 @@ mod tests {
 
     #[test]
     fn process_list_follows_each_proc_info() {
-        let list = |pids: &[u32]| monitor::ProcInfo {
-            entry: pids.iter().map(|&pid| monitor::ProcInfoEntry { pid, ..Default::default() }).collect(),
+        let list = |pids: &[u32]| types::ProcInfo {
+            entry: pids.iter().map(|&pid| types::ProcInfoEntry { pid, ..Default::default() }).collect(),
         };
         let mut m = Model::new();
         m.ingest(&Sample { times: t(2), payload: Payload::ProcInfo(list(&[1, 2, 3])) });
@@ -688,8 +688,8 @@ mod tests {
 
     #[test]
     fn logs_keep_the_newest_entries() {
-        let pkg = |n: usize| logger::LogPackage {
-            entry: (0..n).map(|k| logger::LogEntry { message: k.to_string(), ..Default::default() }).collect(),
+        let pkg = |n: usize| types::LogPackage {
+            entry: (0..n).map(|k| types::LogEntry { message: k.to_string(), ..Default::default() }).collect(),
         };
         let mut m = Model::new();
         m.ingest(&Sample { times: t(1), payload: Payload::LogPackage(pkg(LOG_CAP)) });
@@ -703,10 +703,10 @@ mod tests {
     #[test]
     fn log_contexts_get_names() {
         let mut m = Model::new();
-        let procs = monitor::ProcInfo {
+        let procs = types::ProcInfo {
             entry: vec![
-                monitor::ProcInfoEntry { pid: 5, ctx_id: 42, ctx_name: "app".into(), ..Default::default() },
-                monitor::ProcInfoEntry { pid: 6, ctx_id: 7, ctx_name: "db".into(), ..Default::default() },
+                types::ProcInfoEntry { pid: 5, ctx_id: 42, ctx_name: "app".into(), ..Default::default() },
+                types::ProcInfoEntry { pid: 6, ctx_id: 7, ctx_name: "db".into(), ..Default::default() },
             ],
         };
         m.ingest(&Sample { times: t(1), payload: Payload::ProcInfo(procs) });
@@ -714,7 +714,7 @@ mod tests {
         assert_eq!(m.context_name(0, 6), Some("db"), "unknown id: by pid");
         assert_eq!(m.context_name(1, 99), None);
         // Names stay known after the process exits.
-        m.ingest(&Sample { times: t(2), payload: Payload::ProcInfo(monitor::ProcInfo::default()) });
+        m.ingest(&Sample { times: t(2), payload: Payload::ProcInfo(types::ProcInfo::default()) });
         assert_eq!(m.context_name(42, 5), Some("app"));
     }
 }
