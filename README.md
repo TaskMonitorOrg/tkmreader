@@ -15,7 +15,8 @@ recorded by either tool can be opened by the other.
   SysProcStat, SysProcMemInfo, SysProcPressure, SysProcDiskStats,
   SysProcBuddyInfo, SysProcWireless, SysProcVMStat and the system logger's
   LogPackages.
-- Streaming collection: the reader sends `StartCollecting` once and reads
+- Streaming collection: the reader sends `StartCollecting` once, requesting
+  every data source the device announces in its `SessionInfo`, and reads
   what the device sends on its lane timers; it never polls.
 - SQLite output in the TkmReader schema, PostgreSQL output in the same tables
   TkmCollector uses.
@@ -34,10 +35,10 @@ not supported.
 ## Interface version
 
 TkmReader uses the
-[LibTaskMonitor v1.4.1](https://github.com/TaskMonitorOrg/libtaskmonitor/tree/v1.4.1)
+[LibTaskMonitor v1.5.0](https://github.com/TaskMonitorOrg/libtaskmonitor/tree/v1.5.0)
 interface. The `.proto` schemas in `proto/` (Envelope, Collector, Monitor,
-Logger) are vendored unchanged from that release, and `tkmreader --version`
-reports it as `libtkm: 1.4.1`. With `--strict`, the reader stops when a device
+Logger, Types) are vendored unchanged from that release, and `tkmreader --version`
+reports it as `libtkm: 1.5.0`. With `--strict`, the reader stops when a device
 announces a different libtkm version.
 
 LibTaskMonitor v1.2.0 removed the `Get*` collector requests. After
@@ -58,6 +59,21 @@ process info from an older device. v1.4.1 adds `system_time_usec` and
 `system_time_sec` and `monotonic_time_sec`) and moves `monotonic_time_sec`
 to a new field number, so a v1.4.1 reader cannot decode the monotonic time of
 log entries from an older device.
+
+LibTaskMonitor v1.5.0 moves the data types (`ProcInfo`, `SysProcStat`,
+`LogEntry`, `LogPackage`, ...) from the Monitor and Logger modules to the new
+Types module (`Types.proto`, package `tkm.msg.types`), and replaces the
+`Data.What` and `SessionInfo.DataSource` enums with the single
+`DataSourceType` enum. The fields of the types don't change, but the type
+names in the `Any` payloads do (`tkm.msg.types.SysProcStat` instead of
+`tkm.msg.monitor.SysProcStat`), and `LogPackage` data now carries the
+package directly, so data from an older device does not decode. The same
+release makes the collector choose the data it receives: `StartCollecting`
+carries a `collector::DataSources` message in its `data` field, and the
+device sends only the listed sources. The reader requests every source of the three
+`SessionInfo` lanes; a v1.5.0 device closes the connection of a reader that
+sends `StartCollecting` without them. Only the protocol changes: the SQLite,
+PostgreSQL and JSON outputs are the same as before.
 
 ## Build
 

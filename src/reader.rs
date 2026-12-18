@@ -20,7 +20,7 @@ use std::time::{Duration, Instant};
 use crate::cli::Args;
 use crate::client::{self, ClientConfig, ClientEvent, ClientHandle, LaneInfo};
 use crate::outputs::Outputs;
-use crate::proto::{SCHEMA_VERSION, monitor, monitor::session_info::DataSource};
+use crate::proto::{SCHEMA_VERSION, monitor, types::DataSourceType};
 use crate::sample::Sample;
 
 /// Descriptor id the reader sends; it seeds the session hash on the device
@@ -193,7 +193,7 @@ impl Engine {
                 // with nothing else doesn't say when data is due.
                 let fastest = lanes
                     .iter()
-                    .filter(|l| !l.interval.is_zero() && l.sources.iter().any(|s| *s != DataSource::LogPackage))
+                    .filter(|l| !l.interval.is_zero() && l.sources.iter().any(|s| *s != DataSourceType::LogPackageSource))
                     .map(|l| l.interval)
                     .min();
                 self.watchdog = self.args.inactivity_timeout().max(fastest.unwrap_or_default() + Duration::from_secs(1));

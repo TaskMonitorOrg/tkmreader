@@ -21,7 +21,7 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::{Axis, Block, BorderType, Cell, Chart, Dataset, GraphType, Paragraph, Row, Table};
 
 use super::{App, LEVELS, SortKey, Tab, View};
-use crate::proto::logger::log_entry::Priority;
+use crate::proto::types::log_entry::Priority;
 use crate::cli::Args;
 use crate::model::{Model, Series};
 use crate::reader::Engine;
