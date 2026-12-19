@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 [package]
 name = "tkmreader"
-version = "2.0.0"
+version = "2.0.1"
 edition = "2024"
 rust-version = "1.88"
 description = "Read and store data from TaskMonitor devices (SQLite, PostgreSQL, JSON) with an optional terminal UI"
